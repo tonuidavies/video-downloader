@@ -25,8 +25,30 @@ class MediaRepository {
 		this.notify();
 	}
 
+	normalize(url) {
+		if (!url) {
+			return '';
+		}
+
+		try {
+			const parsed = new URL(url);
+
+			parsed.search = '';
+
+			return parsed.toString();
+		} catch (e) {
+			return url;
+		}
+	}
+
 	add(media) {
-		if (this.items.find((item) => item.url === media.url)) {
+		const normalized = this.normalize(media.url);
+
+		const exists = this.items.find(
+			(item) => this.normalize(item.url) === normalized,
+		);
+
+		if (exists) {
 			return;
 		}
 
@@ -45,6 +67,16 @@ class MediaRepository {
 
 	first() {
 		return this.items[0];
+	}
+
+	remove(id) {
+		this.items = this.items.filter((item) => item.id !== id);
+
+		this.notify();
+	}
+
+	removeAll() {
+		this.clear();
 	}
 }
 

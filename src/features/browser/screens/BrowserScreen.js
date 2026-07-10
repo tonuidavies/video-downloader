@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { SafeAreaView, StyleSheet, View } from 'react-native';
 
+import DownloadSheet from '../../download/components/DownloadSheet';
+import DownloadManager from '../../download/services/DownloadManager';
 import BrowserToolbar from '../components/BrowserToolbar';
 import BrowserProgressBar from '../components/BrowserProgressBar';
 import BrowserWebView from '../components/BrowserWebView';
@@ -17,6 +19,7 @@ export default function BrowserScreen({ url, onClose }) {
 	const webViewRef = useRef(null);
 
 	const media = useMediaRepository();
+	const [showDownloads, setShowDownloads] = useState(false);
 
 	const [currentUrl, setCurrentUrl] = useState(url);
 
@@ -46,12 +49,33 @@ export default function BrowserScreen({ url, onClose }) {
 		DetectorManager.handle(event);
 	}
 
-	function handleDownloadPress() {
-		console.log('Detected Media:', media);
-		// Next sprint:
-		// Open DownloadBottomSheet here
-	}
+function handleDownloadPress() {
+	setShowDownloads(true);
+}
+	async function download(item) {
+		console.log('==============================');
+		console.log('DOWNLOAD CLICKED');
+		console.log(item);
+		console.log('==============================');
 
+		try {
+			const extension = item.type.toLowerCase() === 'webm' ? 'webm' : 'mp4';
+
+			console.log('CALLING DOWNLOAD MANAGER');
+
+			await DownloadManager.download(
+				item.url,
+				`video_${Date.now()}.${extension}`,
+			);
+
+			console.log('DOWNLOAD FINISHED');
+
+			setShowDownloads(false);
+		} catch (e) {
+			console.log('DOWNLOAD FAILED');
+			console.log(e);
+		}
+	}
 	return (
 		<SafeAreaView style={styles.container}>
 			<BrowserToolbar
@@ -98,6 +122,12 @@ export default function BrowserScreen({ url, onClose }) {
 			<FloatingDownloadButton
 				count={media.length}
 				onPress={handleDownloadPress}
+			/>
+			<DownloadSheet
+				visible={showDownloads}
+				media={media}
+				onDownload={download}
+				onClose={() => setShowDownloads(false)}
 			/>
 		</SafeAreaView>
 	);

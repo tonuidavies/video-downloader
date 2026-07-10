@@ -1,27 +1,37 @@
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 
 class DownloadManager {
 	async download(url, filename) {
+		console.log('==============================');
+		console.log('DOWNLOAD MANAGER');
+		console.log(url);
+		console.log(filename);
+		console.log('==============================');
+
 		const permission = await MediaLibrary.requestPermissionsAsync();
+
+		console.log(permission);
 
 		if (!permission.granted) {
 			throw new Error('Permission denied');
 		}
 
-		const destination = FileSystem.documentDirectory + filename;
+		const fileUri = FileSystem.cacheDirectory + filename;
 
-		const result = await FileSystem.downloadAsync(url, destination);
+		console.log(fileUri);
+
+		const result = await FileSystem.downloadAsync(url, fileUri);
+
+		console.log(result);
 
 		const asset = await MediaLibrary.createAssetAsync(result.uri);
 
-		await MediaLibrary.createAlbumAsync(
-			'Video Downloader',
+		console.log(asset);
 
-			asset,
+		await MediaLibrary.createAlbumAsync('Video Downloader', asset, false);
 
-			false,
-		);
+		console.log('DOWNLOAD COMPLETE');
 
 		return asset;
 	}
