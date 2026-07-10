@@ -8,10 +8,15 @@ import FloatingDownloadButton from '../components/FloatingDownloadButton';
 
 import { normalizeUrl } from '../../../shared/utils/UrlUtils';
 
+import DetectorManager from '../../media/services/DetectorManager';
+import useMediaRepository from '../../media/hooks/useMediaRepository';
+
 const HOME_URL = 'https://www.google.com';
 
 export default function BrowserScreen({ url, onClose }) {
 	const webViewRef = useRef(null);
+
+	const media = useMediaRepository();
 
 	const [currentUrl, setCurrentUrl] = useState(url);
 
@@ -35,6 +40,16 @@ export default function BrowserScreen({ url, onClose }) {
 		setCurrentUrl(HOME_URL);
 
 		setAddressBar(HOME_URL);
+	}
+
+	function handleBrowserEvent(event) {
+		DetectorManager.handle(event);
+	}
+
+	function handleDownloadPress() {
+		console.log('Detected Media:', media);
+		// Next sprint:
+		// Open DownloadBottomSheet here
 	}
 
 	return (
@@ -76,12 +91,13 @@ export default function BrowserScreen({ url, onClose }) {
 						setAddressBar(state.url);
 						setCurrentUrl(state.url);
 					}}
+					onBrowserEvent={handleBrowserEvent}
 				/>
 			</View>
 
 			<FloatingDownloadButton
-				count={0}
-				onPress={() => {}}
+				count={media.length}
+				onPress={handleDownloadPress}
 			/>
 		</SafeAreaView>
 	);
