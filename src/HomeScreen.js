@@ -3,13 +3,16 @@
 //   • Landing state: the Neon-style input box, centered, + clipboard prompt.
 //   • Browser state: WebView that auto-detects media and previews it in a sheet.
 //
-// EAGER EXTRACTION: the backend call fires as soon as the URL is known
-// (onNavigationStateChange, debounced) — it browses server-side, so we never
-// wait for the WebView to finish loading. onLoadEnd is only a fallback.
+// EAGER EXTRACTION: fires the backend the moment a link is pasted (landing) or
+// the WebView navigates (browser) — the server browses on its own, so we never
+// wait for the WebView to finish.
 //
-// PREFETCH: the moment the preview sheet opens, the best format starts
-// downloading into app storage in the background. Tapping "Save" then just
-// adopts the already-downloaded file (instant), or finishes the in-flight one.
+// PREFETCH: once rights are confirmed, the best format downloads in the
+// background so "Save" is instant.
+//
+// RESILIENT DOWNLOAD: if a link has expired (empty/invalid file), we re-extract
+// a fresh URL and retry once before giving up. The interstitial ad shows AFTER
+// a successful save, never before — so the link is always fetched fresh first.
 // ==========================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -39,7 +42,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { COLORS, APP_NAME, SUPPORTED_PLATFORMS } from './constants';
+import { COLORS, APP_NAME, SUPPORTED_PLATFORMS, API_KEY } from './constants';
 import {
 	buildFormats,
 	humanSize,
@@ -59,12 +62,16 @@ import { toast } from './toast';
 const MOBILE_UA =
 	'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Mobile Safari/537.36';
 
-// Headers for the actual media fetch. For proxied URLs the backend ignores
-// these; if the backend later returns a raw CDN url it can attach the exact
-// { Referer, Cookie, User-Agent } it captured as `fmt.headers`, and direct-CDN
-// download "just works" through the same path.
+// A downloaded file smaller than this is almost certainly an error page /
+// expired-link body, not real media.
+const MIN_VALID_BYTES = 10000;
+
+// Headers for the media fetch. API key is added only if configured (harmless
+// otherwise). If the backend later returns per-format { Referer, Cookie },
+// direct-CDN download works through this same path.
 const dlHeaders = (fmt) => ({
 	'User-Agent': MOBILE_UA,
+	...(API_KEY ? { 'X-API-Key': API_KEY } : {}),
 	...(fmt?.headers || {}),
 });
 
@@ -93,14 +100,14 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 	const slideAnim = useRef(new Animated.Value(600)).current;
 
 	// Mirrors of state for use inside callbacks (avoid stale closures),
-	// plus the debounce timer for eager extraction and the prefetch handle.
+	// plus the debounce timer and the prefetch handle.
 	const mediaRef = useRef(null);
 	const fetchingRef = useRef(false);
 	const downloadingRef = useRef(false);
 	const navDebounceRef = useRef(null);
 	const prefetchRef = useRef(null); // { url, fileUri, resumable, promise, done, failed, consumed, progress }
 
-	const { gate } = useInterstitialGate();
+	const { maybeShowAd } = useInterstitialGate();
 
 	// keep refs in sync with state
 	useEffect(() => {
@@ -143,7 +150,8 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 	}, [showSheet]);
 
 	// =====================================================================
-	// PREFETCH — download the best format in the background on preview open.
+	// PREFETCH — download the best format in the background once rights are
+	// confirmed, so tapping "Save" is instant.
 	// =====================================================================
 	const discardPrefetch = useCallback(async () => {
 		const p = prefetchRef.current;
@@ -167,8 +175,7 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 			const cur = prefetchRef.current;
 			if (cur && cur.url === fmt.url) return; // already prefetching this exact url
 
-			// supersede any earlier, different prefetch (fire-and-forget cleanup)
-			discardPrefetch();
+			discardPrefetch(); // supersede any earlier, different prefetch
 
 			const ext = extFor(fmt);
 			const fileUri = `${documentDirectory}pf_${safeName(mediaRef.current?.title)}_${Date.now()}.${ext}`;
@@ -192,7 +199,6 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 					if (p.totalBytesExpectedToWrite > 0) {
 						const pct = p.totalBytesWritten / p.totalBytesExpectedToWrite;
 						entry.progress = pct;
-						// Reflect in the bar only while the user is actively saving this item.
 						if (downloadingRef.current && entry.consumed) setProgress(pct);
 					}
 				},
@@ -217,9 +223,7 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		[discardPrefetch],
 	);
 
-	// Kick the prefetch the instant the user confirms rights (ack) while the
-	// sheet is open — so the bytes only start after consent, but the save is
-	// still effectively instant by the time they tap a format.
+	// Prefetch starts once the user confirms rights (ack) while the sheet is open.
 	useEffect(() => {
 		if (ack && showSheet && media?.formats?.length) {
 			startPrefetch(media.formats[0]);
@@ -232,8 +236,7 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 			const url = normalizeUrl(raw);
 			if (!isHttpUrl(url)) return toast('Paste a valid link first.');
 			Keyboard.dismiss();
-			// If we already started extracting this exact URL on paste, keep that
-			// in-flight/finished result — don't wipe it and refetch.
+			// If we already started extracting this exact URL on paste, keep it.
 			if (url !== lastExtractedUrl.current) {
 				lastExtractedUrl.current = '';
 				discardPrefetch();
@@ -292,7 +295,8 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 					return;
 				}
 				setAck(false);
-				setMedia({ ...raw, formats });
+				// keep sourceUrl so we can re-extract a fresh link if this one expires
+				setMedia({ ...raw, formats, sourceUrl: targetUrl });
 				if (manual) setShowSheet(true);
 				toast(
 					`Media ready — ${formats.length} option${formats.length > 1 ? 's' : ''}`,
@@ -306,9 +310,8 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		[apiUrl, discardPrefetch],
 	);
 
-	// ---- fire extraction the moment a valid link is pasted/typed on the
-	// landing screen, so the result is ready before the browser even opens.
-	// (In-browser navigation has its own trigger, so skip this while browsing.)
+	// Fire extraction the moment a valid link is pasted/typed on the landing
+	// screen. (In-browser navigation has its own trigger, so skip while browsing.)
 	useEffect(() => {
 		if (browserUrl) return;
 		const link = normalizeUrl(urlInput);
@@ -318,11 +321,88 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		return () => clearTimeout(t);
 	}, [urlInput, browserUrl, triggerExtraction]);
 
-	// ---- download ----
+	// =====================================================================
+	// DOWNLOAD — with expired-link refresh + retry.
+	// =====================================================================
+	const isValidFile = async (uri) => {
+		try {
+			const info = await getInfoAsync(uri, { size: true });
+			return info.exists && !(info.size != null && info.size < MIN_VALID_BYTES);
+		} catch (e) {
+			return false;
+		}
+	};
+
+	// Download `fmtObj.url` to a fresh temp file. Returns the local uri on
+	// success, or null if the file is missing/too-small (expired/blocked).
+	const attemptDownload = async (fmtObj) => {
+		const ext = extFor(fmtObj);
+		const fileUri = `${documentDirectory}${safeName(mediaRef.current?.title)}_${Date.now()}.${ext}`;
+		try {
+			const existing = await getInfoAsync(fileUri);
+			if (existing.exists) await deleteAsync(fileUri, { idempotent: true });
+
+			downloadRef.current = createDownloadResumable(
+				fmtObj.url,
+				fileUri,
+				{ headers: dlHeaders(fmtObj) },
+				(p) => {
+					if (p.totalBytesExpectedToWrite > 0)
+						setProgress(p.totalBytesWritten / p.totalBytesExpectedToWrite);
+				},
+			);
+			const res = await downloadRef.current.downloadAsync();
+			if (cancelledRef.current || !res?.uri) return null;
+			if (!(await isValidFile(res.uri))) {
+				await deleteAsync(res.uri, { idempotent: true });
+				return null;
+			}
+			return res.uri;
+		} catch (e) {
+			return null;
+		}
+	};
+
+	// Re-extract the original page for a fresh, unexpired format URL.
+	const freshFormat = async (fmt) => {
+		const src = mediaRef.current?.sourceUrl;
+		if (!src) return null;
+		try {
+			const raw = await extractMedia(apiUrl, src);
+			const formats = buildFormats(raw);
+			if (!formats.length) return null;
+			const idx = Number(fmt?._key);
+			return (!Number.isNaN(idx) && formats[idx]) || formats[0] || null;
+		} catch (e) {
+			return null;
+		}
+	};
+
+	const saveToLibrary = async (localUri, isImage) => {
+		const info = await getInfoAsync(localUri, { size: true });
+		try {
+			const asset = await MediaLibrary.createAssetAsync(localUri);
+			const album = await MediaLibrary.getAlbumAsync(APP_NAME);
+			if (!album) await MediaLibrary.createAlbumAsync(APP_NAME, asset, false);
+			else await MediaLibrary.addAssetsToAlbumAsync([asset], album, false);
+		} catch (e) {}
+
+		onSaved({
+			id: Date.now().toString(),
+			title: mediaRef.current?.title || 'Saved media',
+			thumbnail: mediaRef.current?.thumbnail || null,
+			uri: localUri,
+			type: isImage ? 'image' : 'video',
+			date: new Date().toLocaleDateString(),
+			bytes: info.size || 0,
+			size: humanSize(info.size) || '—',
+		});
+	};
+
 	const onPick = (fmt) => {
 		if (downloading) return;
 		if (!ack) return toast('Please confirm you have the right to download.');
-		gate(() => runDownload(fmt));
+		runDownload(fmt);
 	};
 
 	const runDownload = async (fmt) => {
@@ -342,6 +422,7 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 
 		cancelledRef.current = false;
 		setDownloading(true);
+		setProgress(0);
 
 		const ext = extFor(fmt);
 		const isImage = ext === 'jpg';
@@ -349,81 +430,60 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		try {
 			let localUri = null;
 
-			// 1) Fast path: adopt the background prefetch if it's for this format.
+			// 1) Adopt a healthy background prefetch for this exact format.
 			const pre = prefetchRef.current;
 			if (pre && pre.url === fmt.url && !pre.failed) {
 				pre.consumed = true;
-				downloadRef.current = pre.resumable; // so Cancel can pause it
+				downloadRef.current = pre.resumable;
 				setProgress(pre.progress || 0);
-				const res = await pre.promise; // instant if already done
-				if (!pre.failed && res && res.uri && !cancelledRef.current) {
+				const res = await pre.promise;
+				if (!cancelledRef.current && res?.uri && (await isValidFile(res.uri))) {
 					localUri = res.uri;
+				} else {
+					try {
+						await deleteAsync(pre.fileUri, { idempotent: true });
+					} catch (e) {}
 				}
+				prefetchRef.current = null;
 			} else if (pre) {
-				// A different format was chosen — free the prefetch's bandwidth.
-				discardPrefetch();
+				discardPrefetch(); // a different format was chosen
 			}
 
-			// 2) Normal path: not prefetched (or prefetch failed) → download now.
+			// 2) Fresh download of the given URL.
 			if (!localUri && !cancelledRef.current) {
 				setProgress(0);
-				const fileUri = `${documentDirectory}${safeName(media?.title)}_${Date.now()}.${ext}`;
-				const existing = await getInfoAsync(fileUri);
-				if (existing.exists) await deleteAsync(fileUri, { idempotent: true });
-
-				downloadRef.current = createDownloadResumable(
-					fmt.url,
-					fileUri,
-					{ headers: dlHeaders(fmt) },
-					(p) => {
-						if (p.totalBytesExpectedToWrite > 0)
-							setProgress(p.totalBytesWritten / p.totalBytesExpectedToWrite);
-					},
-				);
-				const result = await downloadRef.current.downloadAsync();
-				if (cancelledRef.current || !result) return;
-				localUri = result.uri;
+				localUri = await attemptDownload(fmt);
 			}
 
-			if (cancelledRef.current || !localUri) return;
+			// 3) Looks expired — re-extract a fresh link and retry once.
+			if (!localUri && !cancelledRef.current) {
+				toast('Link expired — refreshing…');
+				setProgress(0);
+				const fresh = await freshFormat(fmt);
+				if (fresh && !cancelledRef.current) {
+					localUri = await attemptDownload(fresh);
+				}
+			}
 
-			const info = await getInfoAsync(localUri, { size: true });
-			if (!info.exists || (info.size != null && info.size < 10000)) {
-				await deleteAsync(localUri, { idempotent: true });
-				prefetchRef.current = null;
+			if (cancelledRef.current) return;
+
+			if (!localUri) {
 				Alert.alert(
 					'Download failed',
-					'The server returned an invalid or empty file. The link may have expired — reload the page and try again.',
+					'Could not fetch this video. The link may have expired — reopen the page and try again.',
 				);
 				return;
 			}
 
-			try {
-				const asset = await MediaLibrary.createAssetAsync(localUri);
-				const album = await MediaLibrary.getAlbumAsync(APP_NAME);
-				if (!album) await MediaLibrary.createAlbumAsync(APP_NAME, asset, false);
-				else await MediaLibrary.addAssetsToAlbumAsync([asset], album, false);
-			} catch (e) {}
-
-			// The consumed prefetch file is now a saved item — don't let cleanup delete it.
-			prefetchRef.current = null;
-
-			onSaved({
-				id: Date.now().toString(),
-				title: media?.title || 'Saved media',
-				thumbnail: media?.thumbnail || null,
-				uri: localUri,
-				type: isImage ? 'image' : 'video',
-				date: new Date().toLocaleDateString(),
-				bytes: info.size || 0,
-				size: humanSize(info.size) || '—',
-			});
+			await saveToLibrary(localUri, isImage);
+			prefetchRef.current = null; // consumed file is now a library item — keep it
 
 			try {
 				Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 			} catch (e) {}
 			toast('Saved to your library');
 			setShowSheet(false);
+			maybeShowAd(); // ad AFTER the file is safely saved — never before
 		} catch (e) {
 			if (!cancelledRef.current)
 				Alert.alert('Download failed', e.message || 'Unknown error');
@@ -439,7 +499,6 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		try {
 			if (downloadRef.current) await downloadRef.current.pauseAsync();
 		} catch (e) {}
-		// If we were saving a prefetch, drop it so it doesn't linger.
 		if (prefetchRef.current) {
 			prefetchRef.current.consumed = false;
 			discardPrefetch();
@@ -449,9 +508,7 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 		toast('Download cancelled');
 	};
 
-	// ---- eager extraction from the WebView ----
-	// Fire as soon as the URL is known; debounced so scrolling an SPA feed
-	// (TikTok/IG change the URL per video) doesn't kick a call for each one.
+	// ---- eager extraction from the WebView (debounced) ----
 	const scheduleExtraction = useCallback(
 		(candidate) => {
 			if (!candidate || !candidate.startsWith('http')) return;
@@ -639,14 +696,9 @@ export default function HomeScreen({ apiUrl, logo, onSaved }) {
 				onNavigationStateChange={(nav) => {
 					if (!nav.url || !nav.url.startsWith('http')) return;
 					setUrlInput(nav.url);
-					// Fire the backend as soon as the URL is known — it browses
-					// server-side, so we don't wait for the WebView to finish.
 					scheduleExtraction(nav.url);
 				}}
 				onLoadEnd={(e) => {
-					// Fallback: catch pages the early trigger missed (non-"supported
-					// link" URLs that still host media). Skip if we're already fetching
-					// or already have a result for this page.
 					const u = e.nativeEvent.url;
 					if (e.nativeEvent.loading) return;
 					if (
