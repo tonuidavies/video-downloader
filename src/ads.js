@@ -8,15 +8,13 @@ import mobileAds, {
 } from 'react-native-google-mobile-ads';
 import { INTERSTITIAL_AD_UNIT_ID, INTERSTITIAL_EVERY } from './constants';
 
-const interstitial = InterstitialAd.createForAdRequest(INTERSTITIAL_AD_UNIT_ID, {
-	requestNonPersonalizedAdsOnly: true,
-});
+const interstitial = InterstitialAd.createForAdRequest(
+	INTERSTITIAL_AD_UNIT_ID,
+	{
+		requestNonPersonalizedAdsOnly: true,
+	},
+);
 
-/**
- * Returns a `gate(run)` function. Call it with a thunk that performs the
- * actual download. On every Nth call it shows an interstitial and runs the
- * thunk once the ad is dismissed; otherwise it runs the thunk immediately.
- */
 export function useInterstitialGate() {
 	const [loaded, setLoaded] = useState(false);
 	const countRef = useRef(0);
@@ -54,6 +52,7 @@ export function useInterstitialGate() {
 		};
 	}, []);
 
+	// Legacy: shows the ad BEFORE running the thunk (kept for compatibility).
 	const gate = useCallback(
 		(run) => {
 			countRef.current += 1;
@@ -73,5 +72,17 @@ export function useInterstitialGate() {
 		[loaded],
 	);
 
-	return { gate };
+	// Preferred: call this AFTER the download finishes. Fire-and-forget — it
+	// shows the interstitial on every Nth successful download and never blocks
+	// or delays anything, so the link is always fetched fresh first.
+	const maybeShowAd = useCallback(() => {
+		countRef.current += 1;
+		if (loaded && countRef.current % INTERSTITIAL_EVERY === 0) {
+			try {
+				interstitial.show();
+			} catch (e) {}
+		}
+	}, [loaded]);
+
+	return { gate, maybeShowAd };
 }
