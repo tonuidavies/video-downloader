@@ -27,7 +27,13 @@ export const looksLikeSupportedLink = (url = '') => {
 		'fb.watch',
 		'twitter.com',
 		'x.com',
+		'threads.net',
+		'threads.com',
 		'reddit.com',
+		'redd.it',
+		'vimeo.com',
+		'pinterest.',
+		'pin.it',
 	].some((d) => u.includes(d));
 };
 

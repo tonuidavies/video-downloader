@@ -1,7 +1,7 @@
 // ==========================================
 // Backend extraction call.
 // ==========================================
-
+import { API_KEY } from './constants';
 // Resolves to the `media` object on success, or throws an Error with a
 // user-friendly message on failure.
 export const extractMedia = async (apiUrl, url, { timeoutMs = 45000 } = {}) => {
@@ -12,7 +12,7 @@ export const extractMedia = async (apiUrl, url, { timeoutMs = 45000 } = {}) => {
 	try {
 		response = await fetch(apiUrl, {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
 			body: JSON.stringify({ url }),
 			signal: controller.signal,
 		});

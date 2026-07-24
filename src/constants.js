@@ -11,16 +11,18 @@ export const H_PAD = 20;
 export const GRID_GAP = 14;
 export const CARD_W = (SCREEN_W - H_PAD * 2 - GRID_GAP) / 2;
 
+
+export const API_KEY = 'apikeeeeeeeeeeeeeeeeeeeeeeeey';
+
 // Backend defaults (editable in Settings)
-export const DEFAULT_HOST = '192.168.100.12';
-export const DEFAULT_PORT = '8080';
-export const buildApiUrl = (host, port) => `http://${host}:${port}/api/v1/extract`;
+export const DEFAULT_HOST = 'host';
+export const buildApiUrl = (host, port) => `${host}/api/v1/extract`;
 
 // The privacy policy is displayed in-app from local text (PRIVACY_POLICY_TEXT below) —
 // no website needed. Edit that text to match your details before publishing.
 
 // Ad pacing
-export const INTERSTITIAL_EVERY = 2; // show an interstitial on every Nth download
+export const INTERSTITIAL_EVERY = 1; // show an interstitial on every Nth download
 export const LIB_AD_EVERY_ROWS = 3; // in-feed banner after every N library rows
 
 // Persistence keys
@@ -52,7 +54,10 @@ export const SUPPORTED_PLATFORMS = [
 	'Instagram',
 	'Facebook',
 	'Twitter / X',
+	'Threads',
 	'Reddit',
+	'Vimeo',
+	'Pinterest',
 ];
 
 export const DISCLAIMER =

@@ -107,10 +107,7 @@ export default function App() {
 	if (!ready) {
 		return (
 			<View style={[styles.container, styles.center]}>
-				<ActivityIndicator
-					color={COLORS.primary}
-					size='large'
-				/>
+				<ActivityIndicator color={COLORS.primary} size='large' />
 			</View>
 		);
 	}
@@ -118,10 +115,7 @@ export default function App() {
 	if (!consented) {
 		return (
 			<SafeAreaProvider>
-				<ConsentGate
-					logo={LOGO}
-					onAccept={acceptConsent}
-				/>
+				<ConsentGate logo={LOGO} onAccept={acceptConsent} />
 			</SafeAreaProvider>
 		);
 	}
@@ -135,29 +129,17 @@ export default function App() {
 
 				<View style={styles.topNav}>
 					<View style={styles.brand}>
-						<MaterialIcons
-							name='download'
-							size={24}
-							color={COLORS.primary}
-						/>
+						<MaterialIcons name='download' size={24} color={COLORS.primary} />
 						<Text style={styles.brandText}>{APP_NAME.toUpperCase()}</Text>
 					</View>
 					<TouchableOpacity onPress={() => setShowSettings(true)}>
-						<MaterialIcons
-							name='settings'
-							size={24}
-							color={COLORS.textDim}
-						/>
+						<MaterialIcons name='settings' size={24} color={COLORS.textDim} />
 					</TouchableOpacity>
 				</View>
 
 				<View style={{ flex: 1 }}>
 					{tab === 'HOME' ? (
-						<HomeScreen
-							apiUrl={apiUrl}
-							logo={LOGO}
-							onSaved={addToGallery}
-						/>
+						<HomeScreen apiUrl={apiUrl} logo={LOGO} onSaved={addToGallery} />
 					) : (
 						<LibraryScreen
 							items={items}
@@ -215,14 +197,8 @@ export default function App() {
 function TabButton({ icon, label, active, onPress }) {
 	const color = active ? COLORS.primary : COLORS.textDim;
 	return (
-		<TouchableOpacity
-			style={styles.tab}
-			onPress={onPress}>
-			<MaterialIcons
-				name={icon}
-				size={26}
-				color={color}
-			/>
+		<TouchableOpacity style={styles.tab} onPress={onPress}>
+			<MaterialIcons name={icon} size={26} color={color} />
 			<Text style={[styles.tabLabel, { color }]}>{label}</Text>
 		</TouchableOpacity>
 	);
@@ -258,10 +234,5 @@ const styles = StyleSheet.create({
 		paddingBottom: Platform.OS === 'ios' ? 24 : 12,
 	},
 	tab: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-	tabLabel: {
-		fontSize: 11,
-		marginTop: 6,
-		fontWeight: '800',
-		letterSpacing: 0.5,
-	},
+	tabLabel: { fontSize: 11, marginTop: 6, fontWeight: '800', letterSpacing: 0.5 },
 });
