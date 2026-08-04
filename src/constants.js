@@ -11,18 +11,33 @@ export const H_PAD = 20;
 export const GRID_GAP = 14;
 export const CARD_W = (SCREEN_W - H_PAD * 2 - GRID_GAP) / 2;
 
+// Shared app key sent as X-API-Key on every backend call.
+export const API_KEY =
+	'927327688aea823e9f43fe6955af9c7bb05b2def397bc4555203f2465aec2f3c';
 
-export const API_KEY = 'apikeeeeeeeeeeeeeeeeeeeeeeeey';
+// ==========================================
+// Backend
+// ==========================================
+// Full base URL (with scheme). Debug builds hit your local dev server;
+// release builds hit production through Cloudflare.
+export const DEFAULT_HOST = __DEV__
+	? 'http://192.168.100.12:8085' 
+	: 'https://download.usesabu.com'; 
 
-// Backend defaults (editable in Settings)
-export const DEFAULT_HOST = 'host';
-export const buildApiUrl = (host, port) => `${host}/api/v1/extract`;
-
-// The privacy policy is displayed in-app from local text (PRIVACY_POLICY_TEXT below) —
-// no website needed. Edit that text to match your details before publishing.
+// Builds the extract endpoint from a base URL. Forgiving of a saved host that
+// is missing its scheme: bare LAN IP → http, domain → https.
+export const buildApiUrl = (host) => {
+	let h = (host || DEFAULT_HOST).trim().replace(/\/+$/, '');
+	if (!/^https?:\/\//i.test(h)) {
+		h = /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(h)
+			? `http://${h}`
+			: `https://${h}`;
+	}
+	return `${h}/api/v1/extract`;
+};
 
 // Ad pacing
-export const INTERSTITIAL_EVERY = 1; // show an interstitial on every Nth download
+export const INTERSTITIAL_EVERY = 2; // interstitial on every Nth successful download
 export const LIB_AD_EVERY_ROWS = 3; // in-feed banner after every N library rows
 
 // Persistence keys
@@ -77,15 +92,15 @@ ${APP_NAME} is a personal media tool. It is designed to store as little
 information as possible and to keep your data on your own device.
 
 2. Information we store on your device
-• Links you fetch and the media files you choose to save.
-• Your app settings (server address, consent status).
+- Links you fetch and the media files you choose to save.
+- Your app settings (server address, consent status).
 This information is stored locally on your device and is not uploaded to us.
 Removing an item, or uninstalling the app, deletes it.
 
 3. Permissions
-• Media/Storage: used only to save the files you choose to download into your
+- Media/Storage: used only to save the files you choose to download into your
   gallery and to play them back.
-• Network: used to contact the extraction server you configure and to download
+- Network: used to contact the extraction server you configure and to download
   the media you request.
 
 4. The extraction server
