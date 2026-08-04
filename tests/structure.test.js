@@ -1,0 +1,213 @@
+// ==========================================
+// Structural guards.
+//
+// Cheap static checks for the class of mistake that a refactor introduces and
+// nobody notices until the app is on a device: an import that no longer
+// resolves, a secret drifting into the wrong request, a source file that
+// doesn't parse.
+//
+// Metro would eventually catch the syntax errors, but only after a rebuild —
+// these run in a second.
+// ==========================================
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const parser = require('@babel/parser');
+
+const { ROOT, SRC } = require('./helpers/loadEsm');
+
+const PARSE_OPTS = {
+	sourceType: 'module',
+	plugins: [
+		'jsx',
+		'classProperties',
+		'objectRestSpread',
+		'optionalChaining',
+		'nullishCoalescingOperator',
+		'dynamicImport',
+	],
+};
+
+const sourceFiles = [
+	'App.js',
+	'index.js',
+	...fs
+		.readdirSync(SRC)
+		.filter((f) => f.endsWith('.js'))
+		.map((f) => path.join('src', f)),
+];
+
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const parse = (rel) => parser.parse(read(rel), PARSE_OPTS);
+
+describe('every source file parses', () => {
+	for (const rel of sourceFiles) {
+		test(rel, () => {
+			assert.doesNotThrow(() => parse(rel));
+		});
+	}
+});
+
+describe('local imports resolve to real exports', () => {
+	// Collect what each module exports.
+	const exportsOf = new Map();
+	for (const rel of sourceFiles) {
+		const names = new Set();
+		for (const node of parse(rel).program.body) {
+			if (node.type === 'ExportNamedDeclaration') {
+				if (node.declaration) {
+					if (node.declaration.declarations) {
+						node.declaration.declarations.forEach((d) => names.add(d.id.name));
+					} else if (node.declaration.id) {
+						names.add(node.declaration.id.name);
+					}
+				}
+				node.specifiers.forEach((s) => names.add(s.exported.name));
+			}
+			if (node.type === 'ExportDefaultDeclaration') names.add('default');
+		}
+		exportsOf.set(rel.replace(/^src\//, '').replace(/\.js$/, ''), names);
+	}
+
+	for (const rel of sourceFiles) {
+		test(rel, () => {
+			for (const node of parse(rel).program.body) {
+				if (node.type !== 'ImportDeclaration') continue;
+				const spec = node.source.value;
+				if (!spec.startsWith('./')) continue;
+
+				const key = spec.replace(/^\.\/(src\/)?/, '');
+				const available = exportsOf.get(key);
+				assert.ok(available, `${rel} imports missing module '${spec}'`);
+
+				for (const s of node.specifiers) {
+					const wanted =
+						s.type === 'ImportDefaultSpecifier'
+							? 'default'
+							: s.imported && s.imported.name;
+					if (!wanted) continue;
+					assert.ok(
+						available.has(wanted),
+						`${rel}: '${wanted}' is not exported by ${spec}`,
+					);
+				}
+			}
+		});
+	}
+});
+
+describe('secrets stay on our side of the wire', () => {
+	test('API_KEY is referenced only by the backend client', () => {
+		// It authenticates us to OUR extractor. Any other module reaching for it
+		// is a step toward leaking it to a CDN.
+		const users = sourceFiles.filter((rel) => {
+			if (rel === 'src/constants.js') return false;
+			return /\bAPI_KEY\b/.test(read(rel));
+		});
+		assert.deepEqual(
+			users,
+			['src/api.js'],
+			`unexpected API_KEY consumers: ${users.join(', ')}`,
+		);
+	});
+
+	test('capture.js never references the API key', () => {
+		// capture.js builds the headers that go to Instagram/TikTok.
+		assert.equal(/API_KEY/.test(read('src/capture.js')), false);
+	});
+
+	test('the download engine never references the API key', () => {
+		assert.equal(/API_KEY/.test(read('src/downloader.js')), false);
+		assert.equal(/API_KEY/.test(read('src/downloads.js')), false);
+	});
+});
+
+describe('no references to removed APIs', () => {
+	// These were real breakages: storage.js imported a DEFAULT_PORT that had
+	// never existed, so the saved port was always undefined.
+	// NOTE: createDownloadResumable was briefly on this list, when the parallel
+	// engine replaced it. It is back as the default download path — the parallel
+	// engine ran the Java heap close to Android's 256 MB ceiling alongside a
+	// live WebView and crashed on device. Slower and working beats faster and
+	// crashing, so it is deliberately allowed again.
+	const banned = [
+		['DEFAULT_PORT', 'the port setting was folded into the host URL'],
+		['loadServer', 'renamed to loadSettings'],
+		['saveServer', 'renamed to saveSettings'],
+	];
+
+	for (const [symbol, why] of banned) {
+		test(`${symbol} is gone (${why})`, () => {
+			const hits = sourceFiles.filter((rel) =>
+				new RegExp(`\\b${symbol}\\b`).test(read(rel)),
+			);
+			assert.deepEqual(hits, [], `still referenced in: ${hits.join(', ')}`);
+		});
+	}
+});
+
+describe('react-native-blob-util is configured safely', () => {
+	test('every request is written to a file, never buffered in memory', () => {
+		// RNBU picks its response mode from the config:
+		//   (options.fileCache || options.path != null) ? FileStorage : KeepInMemory
+		// KeepInMemory does `byte[] b = resp.body().bytes()` and then base64s it,
+		// so a single path-less request against a large video is ~2.3x the file
+		// resident in the heap — an instant OutOfMemoryError. A HEAD is not safe
+		// either: redirects and misconfigured edges do return bodies for HEAD.
+		const engine = read('src/downloader.js');
+		const configs = [...engine.matchAll(/ReactNativeBlobUtil\.config\(\{([\s\S]*?)\}\)/g)];
+
+		assert.ok(configs.length > 0, 'expected at least one RNBU config block');
+		for (const [, body] of configs) {
+			assert.ok(
+				/\bpath\b/.test(body) || /\bfileCache\b/.test(body),
+				`RNBU config without a path (would buffer in memory):\n{${body}}`,
+			);
+		}
+	});
+
+	test('no request sets trusty', () => {
+		// `trusty: true` disables certificate validation — and on Android it
+		// doesn't even work: RNBU throws
+		//   IllegalStateException: Use of own trust manager but none defined
+		// because sharedTrustManager is never set, so EVERY download fails.
+		const users = sourceFiles.filter((rel) => /\btrusty\b/.test(read(rel)));
+		assert.deepEqual(users, [], `trusty found in: ${users.join(', ')}`);
+	});
+});
+
+describe('backend usage stays a fallback', () => {
+	test('the landing screen never calls the extractor', () => {
+		// Firing /extract on paste raced the WebView: the backend answered
+		// first, armed the sheet as `_source: backend`, and client capture then
+		// refused to override it — so every paste-and-go used the server.
+		const home = read('src/HomeScreen.js');
+		const landingEffect = /if \(browserUrl\) return;[\s\S]{0,400}?triggerExtraction\(/.test(
+			home,
+		);
+		assert.equal(
+			landingEffect,
+			false,
+			'HomeScreen must not call triggerExtraction from the landing screen',
+		);
+	});
+
+	test('only api.js talks to the extractor endpoint', () => {
+		const callers = sourceFiles.filter(
+			(rel) => rel !== 'src/api.js' && /fetch\(\s*apiUrl/.test(read(rel)),
+		);
+		assert.deepEqual(callers, []);
+	});
+
+	test('the browser only escalates for supported links', () => {
+		// Arming the backend fallback on every page load would ship the user's
+		// entire browsing history — session tokens included — off the device.
+		const home = read('src/HomeScreen.js');
+		const onLoadEnd = home.slice(home.indexOf('onLoadEnd='));
+		assert.ok(
+			onLoadEnd.includes('looksLikeSupportedLink'),
+			'onLoadEnd must gate armFallbackTimer on looksLikeSupportedLink',
+		);
+	});
+});

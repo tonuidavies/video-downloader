@@ -88,7 +88,29 @@ export const humanSize = (bytes) => {
 	const mb = bytes / 1024 / 1024;
 	if (mb < 1) return `${Math.round(bytes / 1024)} KB`;
 	if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-	return `${mb.toFixed(1)} MB`;
+	return `${mb.toFixed(2)} MB`;
+};
+
+/** `2.40 MB/S` — matches the per-connection readout in the Progress tab. */
+export const humanSpeed = (bytesPerSec) => {
+	if (!bytesPerSec || bytesPerSec <= 0) return '0 KB/S';
+	const mb = bytesPerSec / 1024 / 1024;
+	if (mb < 1) return `${Math.round(bytesPerSec / 1024)} KB/S`;
+	return `${mb.toFixed(2)} MB/S`;
+};
+
+/** Seconds remaining at the current rate, or null while it is unknowable. */
+export const etaSeconds = (received, total, speed) => {
+	if (!total || !speed || speed <= 0 || received >= total) return null;
+	return Math.round((total - received) / speed);
+};
+
+export const humanEta = (secs) => {
+	if (secs == null) return null;
+	if (secs < 60) return `${secs}s left`;
+	const m = Math.floor(secs / 60);
+	if (m < 60) return `${m}m ${secs % 60}s left`;
+	return `${Math.floor(m / 60)}h ${m % 60}m left`;
 };
 
 export const extFor = (fmt) => {

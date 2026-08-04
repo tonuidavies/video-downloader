@@ -2,7 +2,11 @@
 // Thin, crash-safe AsyncStorage wrapper.
 // ==========================================
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { STORAGE_KEYS, DEFAULT_HOST, DEFAULT_PORT } from './constants';
+import {
+	STORAGE_KEYS,
+	DEFAULT_HOST,
+	DOWNLOAD_CONNECTIONS,
+} from './constants';
 
 const getJSON = async (key, fallback) => {
 	try {
@@ -38,18 +42,34 @@ export const saveGallery = (items) => setJSON(STORAGE_KEYS.gallery, items);
 export const loadRecent = () => getJSON(STORAGE_KEYS.recent, []);
 export const saveRecent = (links) => setJSON(STORAGE_KEYS.recent, links);
 
-export const loadServer = async () => {
+// The backend is a fallback now, so it is one full base URL — no separate port
+// field to get out of sync with the scheme.
+export const loadSettings = async () => {
+	const fallback = {
+		host: DEFAULT_HOST,
+		connections: DOWNLOAD_CONNECTIONS,
+	};
 	try {
-		const host = (await AsyncStorage.getItem(STORAGE_KEYS.host)) || DEFAULT_HOST;
-		const port = (await AsyncStorage.getItem(STORAGE_KEYS.port)) || DEFAULT_PORT;
-		return { host, port };
+		const [host, conns] = await Promise.all([
+			AsyncStorage.getItem(STORAGE_KEYS.host),
+			AsyncStorage.getItem(STORAGE_KEYS.connections),
+		]);
+		const n = parseInt(conns, 10);
+		return {
+			host: host || DEFAULT_HOST,
+			connections: Number.isFinite(n) && n >= 1 && n <= 8 ? n : DOWNLOAD_CONNECTIONS,
+		};
 	} catch (e) {
-		return { host: DEFAULT_HOST, port: DEFAULT_PORT };
+		return fallback;
 	}
 };
-export const saveServer = async (host, port) => {
+
+export const saveSettings = async (host, connections) => {
 	try {
-		await AsyncStorage.setItem(STORAGE_KEYS.host, host);
-		await AsyncStorage.setItem(STORAGE_KEYS.port, port);
+		await AsyncStorage.setItem(STORAGE_KEYS.host, String(host || DEFAULT_HOST));
+		await AsyncStorage.setItem(
+			STORAGE_KEYS.connections,
+			String(connections || DOWNLOAD_CONNECTIONS),
+		);
 	} catch (e) {}
 };

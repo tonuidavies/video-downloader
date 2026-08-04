@@ -136,7 +136,7 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 	return (
 		<View style={styles.container}>
 			<View style={styles.headerBar}>
-				<Text style={styles.headerTitle}>My Library</Text>
+				<Text style={styles.headerTitle}>Finished</Text>
 				<TouchableOpacity style={styles.settingsIcon} onPress={onOpenSettings}>
 					<MaterialIcons name='settings' size={22} color={COLORS.textDim} />
 				</TouchableOpacity>
@@ -151,7 +151,7 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 					/>
 					<Text style={styles.emptyTitle}>No files yet</Text>
 					<Text style={styles.emptySub}>
-						Paste a link on the Home tab and your saved media appears here.
+						Open a link on the Browse tab. Completed downloads land here.
 					</Text>
 				</View>
 			) : (

@@ -14,19 +14,32 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PrivacyLink } from './PrivacyPolicy';
-import { COLORS, DISCLAIMER, DEFAULT_HOST, DEFAULT_PORT } from './constants';
+import {
+	COLORS,
+	DISCLAIMER,
+	DEFAULT_HOST,
+	DOWNLOAD_CONNECTIONS,
+} from './constants';
 
-export default function SettingsSheet({ visible, host, port, onClose, onSave }) {
+const CONNECTION_CHOICES = [1, 2, 4, 6, 8];
+
+export default function SettingsSheet({
+	visible,
+	host,
+	connections,
+	onClose,
+	onSave,
+}) {
 	const [draftHost, setDraftHost] = useState(host);
-	const [draftPort, setDraftPort] = useState(port);
+	const [draftConns, setDraftConns] = useState(connections || DOWNLOAD_CONNECTIONS);
 
 	// Keep drafts in sync whenever the sheet re-opens.
 	useEffect(() => {
 		if (visible) {
 			setDraftHost(host);
-			setDraftPort(port);
+			setDraftConns(connections || DOWNLOAD_CONNECTIONS);
 		}
-	}, [visible, host, port]);
+	}, [visible, host, connections]);
 
 	return (
 		<Modal
@@ -46,7 +59,32 @@ export default function SettingsSheet({ visible, host, port, onClose, onSave }) 
 						</TouchableOpacity>
 					</View>
 
-					<Text style={styles.label}>Server address</Text>
+					<Text style={styles.label}>Download connections</Text>
+					<Text style={styles.hint}>
+						Files are split into this many parallel byte ranges and pulled straight
+						from the source. More connections are usually faster; drop to 1 on a
+						weak or metered network.
+					</Text>
+					<View style={styles.chipRow}>
+						{CONNECTION_CHOICES.map((n) => {
+							const on = draftConns === n;
+							return (
+								<TouchableOpacity
+									key={n}
+									activeOpacity={0.8}
+									onPress={() => setDraftConns(n)}
+									style={[styles.chip, on && styles.chipOn]}>
+									<Text style={[styles.chipText, on && styles.chipTextOn]}>{n}</Text>
+								</TouchableOpacity>
+							);
+						})}
+					</View>
+
+					<Text style={styles.label}>Fallback server</Text>
+					<Text style={styles.hint}>
+						Only used for pages the app cannot read on its own (DASH or HLS
+						streams). Normal downloads never touch it.
+					</Text>
 					<TextInput
 						style={styles.input}
 						value={draftHost}
@@ -55,26 +93,13 @@ export default function SettingsSheet({ visible, host, port, onClose, onSave }) 
 						placeholderTextColor={COLORS.textDim}
 						autoCapitalize='none'
 						autoCorrect={false}
-						keyboardType='numbers-and-punctuation'
-					/>
-
-					<Text style={styles.label}>Port</Text>
-					<TextInput
-						style={styles.input}
-						value={draftPort}
-						onChangeText={setDraftPort}
-						placeholder={DEFAULT_PORT}
-						placeholderTextColor={COLORS.textDim}
-						keyboardType='number-pad'
+						keyboardType='url'
 					/>
 
 					<TouchableOpacity
 						activeOpacity={0.85}
 						onPress={() =>
-							onSave(
-								(draftHost || '').trim() || DEFAULT_HOST,
-								(draftPort || '').trim() || DEFAULT_PORT,
-							)
+							onSave((draftHost || '').trim() || DEFAULT_HOST, draftConns)
 						}>
 						<LinearGradient
 							colors={[COLORS.primaryContainer, COLORS.secondary]}
@@ -124,6 +149,30 @@ const styles = StyleSheet.create({
 		marginBottom: 8,
 		marginTop: 12,
 	},
+	hint: {
+		color: COLORS.textDim,
+		fontSize: 11,
+		lineHeight: 16,
+		marginBottom: 10,
+		opacity: 0.8,
+	},
+	chipRow: { flexDirection: 'row', gap: 10 },
+	chip: {
+		width: 44,
+		height: 44,
+		borderRadius: 12,
+		backgroundColor: COLORS.background,
+		borderWidth: 1,
+		borderColor: COLORS.border,
+		justifyContent: 'center',
+		alignItems: 'center',
+	},
+	chipOn: {
+		backgroundColor: COLORS.primaryContainer,
+		borderColor: COLORS.primaryContainer,
+	},
+	chipText: { color: COLORS.textDim, fontSize: 15, fontWeight: '800' },
+	chipTextOn: { color: '#fff' },
 	input: {
 		backgroundColor: COLORS.background,
 		borderRadius: 12,

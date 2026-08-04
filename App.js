@@ -1,7 +1,15 @@
 // ==========================================
 // Video Downloader — root orchestrator.
+//
+// Three tabs, mirroring how a download actually moves through the app:
+//   Browse   → find it        (client-side capture)
+//   Progress → watch it land  (segmented parallel engine)
+//   Finished → keep it        (gallery)
+//
+// The download queue lives in <DownloadsProvider> above the tabs, so switching
+// tabs, dismissing sheets, or opening the player never interrupts a transfer.
 // ==========================================
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
 	View,
 	Text,
@@ -22,30 +30,41 @@ import {
 	saveConsent,
 	loadGallery,
 	saveGallery,
-	loadServer,
-	saveServer,
+	loadSettings,
+	saveSettings,
 } from './src/storage';
 import { toast } from './src/toast';
 import { AnchoredBanner } from './src/ui';
+import { useInterstitialGate } from './src/ads';
+import { DownloadsProvider, useDownloads } from './src/downloads';
 import ConsentGate from './src/ConsentGate';
 import HomeScreen from './src/HomeScreen';
 import LibraryScreen from './src/LibraryScreen';
+import ProgressScreen from './src/ProgressScreen';
 import SettingsSheet from './src/SettingsSheet';
 import PlayerModal from './src/PlayerModal';
 
 const LOGO = require('./assets/icon.png');
 
+const TABS = { BROWSE: 'BROWSE', PROGRESS: 'PROGRESS', FINISHED: 'FINISHED' };
+
 export default function App() {
 	const [ready, setReady] = useState(false);
 	const [consented, setConsented] = useState(false);
-	const [tab, setTab] = useState('HOME');
 
 	const [host, setHost] = useState('');
-	const [port, setPort] = useState('');
+	const [connections, setConnections] = useState(4);
 	const [showSettings, setShowSettings] = useState(false);
 
 	const [items, setItems] = useState([]);
-	const [selected, setSelected] = useState(null);
+	// Mirrors `items` so callbacks can read the current list without depending
+	// on it (which would re-create them, and the download manager holds them).
+	const itemsRef = useRef([]);
+	useEffect(() => {
+		itemsRef.current = items;
+	}, [items]);
+
+	const { maybeShowAd } = useInterstitialGate();
 
 	// ---- boot ----
 	useEffect(() => {
@@ -53,12 +72,12 @@ export default function App() {
 			const [c, g, s] = await Promise.all([
 				loadConsent(),
 				loadGallery(),
-				loadServer(),
+				loadSettings(),
 			]);
 			setConsented(c);
 			setItems(g);
 			setHost(s.host);
-			setPort(s.port);
+			setConnections(s.connections);
 			setReady(true);
 		})();
 	}, []);
@@ -68,21 +87,30 @@ export default function App() {
 		await saveConsent();
 	}, []);
 
-	const addToGallery = useCallback((item) => {
-		setItems((prev) => {
-			const next = [item, ...prev];
-			saveGallery(next);
-			return next;
-		});
+	// Called by the download manager the moment a file lands on disk.
+	// Persist outside the state updater — updaters must stay pure, and React 19
+	// StrictMode double-invokes them in dev (two AsyncStorage writes per change).
+	const commitItems = useCallback((next) => {
+		setItems(next);
+		saveGallery(next);
 	}, []);
 
-	const removeItem = useCallback((item) => {
-		setItems((prev) => {
-			const next = prev.filter((d) => d.id !== item.id);
-			saveGallery(next);
-			return next;
-		});
-	}, []);
+	const handleDownloadComplete = useCallback(
+		(item) => {
+			commitItems([
+				item,
+				...itemsRef.current.filter((d) => d.id !== item.id),
+			]);
+			// Fire-and-forget: never blocks or delays the download itself.
+			maybeShowAd();
+		},
+		[commitItems, maybeShowAd],
+	);
+
+	const removeItem = useCallback(
+		(item) => commitItems(itemsRef.current.filter((d) => d.id !== item.id)),
+		[commitItems],
+	);
 
 	const shareItem = useCallback(async (uri) => {
 		if (!uri) return;
@@ -95,15 +123,14 @@ export default function App() {
 		}
 	}, []);
 
-	const saveSettingsHandler = useCallback(async (h, p) => {
+	const saveSettingsHandler = useCallback(async (h, c) => {
 		setHost(h);
-		setPort(p);
-		await saveServer(h, p);
+		setConnections(c);
+		await saveSettings(h, c);
 		setShowSettings(false);
-		toast('Server updated');
+		toast('Settings saved');
 	}, []);
 
-	// ---- render ----
 	if (!ready) {
 		return (
 			<View style={[styles.container, styles.center]}>
@@ -120,85 +147,171 @@ export default function App() {
 		);
 	}
 
-	const apiUrl = buildApiUrl(host, port);
-
 	return (
 		<SafeAreaProvider>
-			<SafeAreaView style={styles.container}>
-				<StatusBar style='light' />
-
-				<View style={styles.topNav}>
-					<View style={styles.brand}>
-						<MaterialIcons name='download' size={24} color={COLORS.primary} />
-						<Text style={styles.brandText}>{APP_NAME.toUpperCase()}</Text>
-					</View>
-					<TouchableOpacity onPress={() => setShowSettings(true)}>
-						<MaterialIcons name='settings' size={24} color={COLORS.textDim} />
-					</TouchableOpacity>
-				</View>
-
-				<View style={{ flex: 1 }}>
-					{tab === 'HOME' ? (
-						<HomeScreen apiUrl={apiUrl} logo={LOGO} onSaved={addToGallery} />
-					) : (
-						<LibraryScreen
-							items={items}
-							onOpenSettings={() => setShowSettings(true)}
-							onOpen={setSelected}
-							onShare={shareItem}
-							onRemove={removeItem}
-						/>
-					)}
-				</View>
-
-				<AnchoredBanner />
-
-				<View style={styles.bottomNav}>
-					<TabButton
-						icon='explore'
-						label='Browse'
-						active={tab === 'HOME'}
-						onPress={() => setTab('HOME')}
-					/>
-					<TabButton
-						icon='video-library'
-						label='Library'
-						active={tab === 'LIBRARY'}
-						onPress={() => setTab('LIBRARY')}
-					/>
-				</View>
-
-				<Modal
-					visible={!!selected}
-					animationType='slide'
-					onRequestClose={() => setSelected(null)}>
-					{selected && (
-						<PlayerModal
-							key={selected.id}
-							item={selected}
-							onClose={() => setSelected(null)}
-							onShare={shareItem}
-						/>
-					)}
-				</Modal>
-
-				<SettingsSheet
-					visible={showSettings}
+			<DownloadsProvider onComplete={handleDownloadComplete}>
+				<Shell
+					apiUrl={buildApiUrl(host)}
+					connections={connections}
+					items={items}
+					onShare={shareItem}
+					onRemove={removeItem}
+					showSettings={showSettings}
+					setShowSettings={setShowSettings}
 					host={host}
-					port={port}
-					onClose={() => setShowSettings(false)}
-					onSave={saveSettingsHandler}
+					onSaveSettings={saveSettingsHandler}
 				/>
-			</SafeAreaView>
+			</DownloadsProvider>
 		</SafeAreaProvider>
 	);
 }
 
-function TabButton({ icon, label, active, onPress }) {
+/**
+ * Everything below the provider. Split out so the tab bar can read live queue
+ * state (`useDownloads`) for its badge.
+ */
+function Shell({
+	apiUrl,
+	connections,
+	items,
+	onShare,
+	onRemove,
+	showSettings,
+	setShowSettings,
+	host,
+	onSaveSettings,
+}) {
+	const [tab, setTab] = useState(TABS.BROWSE);
+	const [selected, setSelected] = useState(null);
+	const { activeCount } = useDownloads();
+
+	const goToProgress = useCallback(() => setTab(TABS.PROGRESS), []);
+
+	return (
+		<SafeAreaView style={styles.container}>
+			<StatusBar style='light' />
+
+			<View style={styles.topNav}>
+				<View style={styles.brand}>
+					<MaterialIcons name='download' size={24} color={COLORS.primary} />
+					<Text style={styles.brandText}>{APP_NAME.toUpperCase()}</Text>
+				</View>
+				<TouchableOpacity onPress={() => setShowSettings(true)}>
+					<MaterialIcons name='settings' size={24} color={COLORS.textDim} />
+				</TouchableOpacity>
+			</View>
+
+			{/* All three stay mounted: unmounting Browse would tear down the WebView
+			    and lose the captured media every time you peek at Progress. */}
+			<View style={{ flex: 1 }}>
+				<Page active={tab === TABS.BROWSE}>
+					<HomeScreen
+						active={tab === TABS.BROWSE}
+						apiUrl={apiUrl}
+						logo={LOGO}
+						connections={connections}
+						onGoToProgress={goToProgress}
+					/>
+				</Page>
+				<Page active={tab === TABS.PROGRESS}>
+					<ProgressScreen />
+				</Page>
+				<Page active={tab === TABS.FINISHED}>
+					<LibraryScreen
+						items={items}
+						onOpenSettings={() => setShowSettings(true)}
+						onOpen={setSelected}
+						onShare={onShare}
+						onRemove={onRemove}
+					/>
+				</Page>
+			</View>
+
+			<AnchoredBanner />
+
+			<View style={styles.bottomNav}>
+				<TabButton
+					icon='explore'
+					label='Browse'
+					active={tab === TABS.BROWSE}
+					onPress={() => setTab(TABS.BROWSE)}
+				/>
+				<TabButton
+					icon='downloading'
+					label='Progress'
+					badge={activeCount}
+					active={tab === TABS.PROGRESS}
+					onPress={() => setTab(TABS.PROGRESS)}
+				/>
+				<TabButton
+					icon='video-library'
+					label='Finished'
+					active={tab === TABS.FINISHED}
+					onPress={() => setTab(TABS.FINISHED)}
+				/>
+			</View>
+
+			<Modal
+				visible={!!selected}
+				animationType='slide'
+				onRequestClose={() => setSelected(null)}>
+				{selected && (
+					<PlayerModal
+						key={selected.id}
+						item={selected}
+						onClose={() => setSelected(null)}
+						onShare={onShare}
+					/>
+				)}
+			</Modal>
+
+			<SettingsSheet
+				visible={showSettings}
+				host={host}
+				connections={connections}
+				onClose={() => setShowSettings(false)}
+				onSave={onSaveSettings}
+			/>
+		</SafeAreaView>
+	);
+}
+
+/**
+ * A tab page that stays mounted when it isn't the active tab.
+ *
+ * Unmounting Browse would tear down the WebView and lose the captured media on
+ * every peek at Progress, so hidden pages are moved off-screen instead. The move
+ * uses `translateX`, NOT `left`: `left` fights the absolute-fill `right: 0` and
+ * stretches the page to (screen + offset) wide, which reflows the WebView to a
+ * ~10000px viewport and flips mobile sites into desktop layout.
+ *
+ * `pointerEvents="none"` is what actually blocks touches — on Android an
+ * `opacity: 0` view is still hit-testable, so taps would otherwise fall through
+ * to the hidden browser.
+ */
+function Page({ active, children }) {
+	return (
+		<View
+			style={[styles.page, !active && styles.pageHidden]}
+			pointerEvents={active ? 'auto' : 'none'}
+			needsOffscreenAlphaCompositing={false}>
+			{children}
+		</View>
+	);
+}
+
+function TabButton({ icon, label, active, onPress, badge = 0 }) {
 	const color = active ? COLORS.primary : COLORS.textDim;
 	return (
 		<TouchableOpacity style={styles.tab} onPress={onPress}>
-			<MaterialIcons name={icon} size={26} color={color} />
+			<View>
+				<MaterialIcons name={icon} size={26} color={color} />
+				{badge > 0 && (
+					<View style={styles.tabBadge}>
+						<Text style={styles.tabBadgeText}>{badge > 9 ? '9+' : badge}</Text>
+					</View>
+				)}
+			</View>
 			<Text style={[styles.tabLabel, { color }]}>{label}</Text>
 		</TouchableOpacity>
 	);
@@ -207,6 +320,14 @@ function TabButton({ icon, label, active, onPress }) {
 const styles = StyleSheet.create({
 	container: { flex: 1, backgroundColor: COLORS.background },
 	center: { justifyContent: 'center', alignItems: 'center' },
+	page: { ...StyleSheet.absoluteFillObject },
+	// translateX preserves the page's measured width (see <Page/>); opacity and
+	// zIndex keep it invisible and behind the active tab.
+	pageHidden: {
+		opacity: 0,
+		zIndex: -1,
+		transform: [{ translateX: 10000 }],
+	},
 	topNav: {
 		flexDirection: 'row',
 		alignItems: 'center',
@@ -235,4 +356,17 @@ const styles = StyleSheet.create({
 	},
 	tab: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 	tabLabel: { fontSize: 11, marginTop: 6, fontWeight: '800', letterSpacing: 0.5 },
+	tabBadge: {
+		position: 'absolute',
+		top: -5,
+		right: -10,
+		minWidth: 17,
+		height: 17,
+		paddingHorizontal: 4,
+		borderRadius: 9,
+		backgroundColor: COLORS.tertiary,
+		justifyContent: 'center',
+		alignItems: 'center',
+	},
+	tabBadgeText: { color: '#000', fontSize: 10, fontWeight: '900' },
 });
