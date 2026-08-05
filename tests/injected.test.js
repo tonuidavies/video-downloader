@@ -205,6 +205,82 @@ describe('INJECTED_JS on a DASH/MSE page', () => {
 	});
 });
 
+describe('the combined file for Facebook and X', () => {
+	// Both pages put only PER-TRACK urls on the wire — Facebook a DASH
+	// representation with no audio, X an HLS video or audio rendition. Those
+	// download cleanly and produce a silent or corrupt file. The muxed file
+	// exists only in the page's own JSON, so these two extractions are the
+	// difference between a working download and a broken one.
+
+	test('X: takes the highest-bitrate mp4 from variants', () => {
+		const payload = JSON.stringify({
+			video_info: {
+				variants: [
+					{
+						bitrate: 632000,
+						content_type: 'video/mp4',
+						url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/640x360/low.mp4',
+					},
+					{
+						bitrate: 2176000,
+						content_type: 'video/mp4',
+						url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/high.mp4',
+					},
+					{
+						content_type: 'application/x-mpegURL',
+						url: 'https://video.twimg.com/ext_tw_video/1/pu/pl/x.m3u8',
+					},
+				],
+			},
+		});
+		const posted = runInjected({
+			href: 'https://x.com/u/status/1',
+			jsonBlocks: [payload],
+		});
+		const hit = posted.find((p) => p.url && p.url.includes('high.mp4'));
+		assert.ok(hit, 'the highest-bitrate mp4 must be posted');
+		assert.equal(hit.kind, 'json');
+	});
+
+	test('Facebook: picks up the progressive url keys', () => {
+		const payload = JSON.stringify({
+			playable_url_quality_hd: 'https://video.xx.fbcdn.net/v/t42/hd.mp4?_nc=1',
+			playable_url: 'https://video.xx.fbcdn.net/v/t42/sd.mp4?_nc=1',
+		});
+		const posted = runInjected({
+			href: 'https://www.facebook.com/watch/?v=1',
+			jsonBlocks: [payload],
+		});
+		assert.ok(
+			posted.some((p) => p.url && p.url.includes('hd.mp4')),
+			'the HD progressive url must be captured',
+		);
+	});
+
+	test('an audio-only track never arms', () => {
+		// It downloads perfectly and saves a silent video — nothing downstream
+		// would catch it.
+		const audio = cap.parseCaptureMessage(
+			JSON.stringify({
+				t: 'media',
+				kind: 'json',
+				url: 'https://video.twimg.com/ext_tw_video/1/pu/aud/mp4a/0/0/128000/a.mp4',
+			}),
+		);
+		assert.equal(audio, null);
+	});
+
+	test('the combined file outranks anything seen on the wire', () => {
+		const json = cap.parseCaptureMessage(
+			JSON.stringify({ t: 'media', kind: 'json', url: 'https://cdn/x.mp4' }),
+		);
+		const wire = cap.parseCaptureMessage(
+			JSON.stringify({ t: 'media', kind: 'net', url: 'https://cdn/x.mp4' }),
+		);
+		assert.ok(json.rank > wire.rank);
+	});
+});
+
 describe('INJECTED_JS on a page with no media', () => {
 	test('posts nothing rather than throwing', () => {
 		const posted = runInjected({

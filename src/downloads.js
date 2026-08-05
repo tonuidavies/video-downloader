@@ -27,6 +27,7 @@ import {
 	ENABLE_WEBVIEW_BRIDGE,
 } from './constants';
 import { startSimpleDownload } from './simpleDownloader';
+import { localThumbnail } from './thumbnails';
 import { startBridgeDownload, getBridgeInjector } from './bridgeDownloader';
 import {
 	startSegmentedDownload,
@@ -227,20 +228,30 @@ export function DownloadsProvider({ children, onComplete }) {
 	const patch = useCallback((id, p) => dispatch({ type: 'patch', id, patch: p }), []);
 
 	// ---- persist a finished file into the OS gallery ----------------------
+	/**
+	 * Publish a finished download to the system gallery.
+	 *
+	 * Deliberately does NOT move the asset into an app album.
+	 * `addAssetsToAlbumAsync(assets, album, false)` means *move*, and on
+	 * Android 11+ moving an asset in MediaStore needs a write request — that is
+	 * the "Allow Video Downloader to modify this video?" prompt users were
+	 * getting on every single download. The move also relocates the file, so the
+	 * uri captured beforehand went stale and the player opened on black.
+	 *
+	 * createAssetAsync alone puts the video in the gallery with no prompt and a
+	 * uri that stays valid. The Finished tab already provides the grouping an
+	 * album would have given us.
+	 */
 	const saveToGallery = useCallback(async (job, result) => {
-		const uri = toUri(result.path);
-		let assetUri = uri;
+		const localUri = toUri(result.path);
 		try {
-			const asset = await MediaLibrary.createAssetAsync(uri);
-			assetUri = asset?.uri || uri;
-			const album = await MediaLibrary.getAlbumAsync(APP_NAME);
-			if (!album) await MediaLibrary.createAlbumAsync(APP_NAME, asset, false);
-			else await MediaLibrary.addAssetsToAlbumAsync([asset], album, false);
+			const asset = await MediaLibrary.createAssetAsync(localUri);
+			return asset?.uri || localUri;
 		} catch (e) {
-			// Gallery write can fail (permission revoked mid-flight); the file is
-			// still on disk and playable, so this is not fatal.
+			// Permission revoked mid-flight, or no gallery access. The file is
+			// still on disk and playable from our own library, so not fatal.
+			return localUri;
 		}
-		return assetUri;
 	}, []);
 
 	// ---- run one job ------------------------------------------------------
@@ -435,12 +446,25 @@ export function DownloadsProvider({ children, onComplete }) {
 				patch(job.id, { status: JOB.SAVING });
 				const assetUri = await saveToGallery(job, result);
 
+				// Extract a still from the file we just wrote. The scraped remote
+				// thumbnail is signed and expires — which is why old library tiles
+				// went blank — and TikTok often exposes none at all.
+				const localThumb = await localThumbnail(
+					toUri(result.path),
+					job.thumbnail,
+				);
+
 				const item = {
 					id: job.id,
 					title: job.title,
 					thumbnail: job.thumbnail,
+					// A still extracted from the file itself; unlike the scraped url
+					// this cannot expire.
+					localThumb,
 					uri: assetUri,
-					localPath: result.path,
+					// A file:// uri, not a bare path — the player needs something it
+					// can open, and this is the copy we own and the OS won't relocate.
+					localPath: toUri(result.path),
 					type: job.isImage ? 'image' : 'video',
 					date: new Date().toLocaleDateString(),
 					bytes: result.size,

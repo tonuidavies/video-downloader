@@ -11,13 +11,20 @@ import {
 	Text,
 	TouchableOpacity,
 	FlatList,
+	ScrollView,
 	StyleSheet,
 	Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { COLORS, H_PAD } from './constants';
+import {
+	COLORS,
+	H_PAD,
+	PROGRESS_AD_EVERY_ROWS,
+	SUPPRESS_ADS_WHILE_DOWNLOADING,
+} from './constants';
+import NativeAdCard from './NativeAdCard';
 import { useDownloads, JOB, isActive } from './downloads';
 import { Thumb } from './ui';
 import { humanSize, humanSpeed, humanEta, etaSeconds } from './utils';
@@ -55,7 +62,16 @@ function SpeedRow({ job }) {
 	);
 }
 
-function JobCard({ job, onPause, onResume, onCancel, onRetry, onRemove }) {
+function JobCard({
+	job,
+	onPause,
+	onResume,
+	onCancel,
+	onRetry,
+	onRemove,
+	onPlay,
+	onShare,
+}) {
 	const running = job.status === JOB.DOWNLOADING || job.status === JOB.PROBING;
 	// Only offer pause once the engine exists. During PROBING there is no
 	// controller to pause, so the button would claim "Paused" while the transfer
@@ -143,13 +159,24 @@ function JobCard({ job, onPause, onResume, onCancel, onRetry, onRemove }) {
 							color={COLORS.primary}
 						/>
 					</TouchableOpacity>
+				) : job.status === JOB.DONE ? (
+					// A finished download should be openable from here. Making people
+					// hunt for it in another tab was needless friction.
+					<>
+						<TouchableOpacity
+							onPress={() => onPlay && onPlay(job)}
+							style={styles.roundBtn}>
+							<MaterialIcons name='play-arrow' size={22} color={COLORS.primary} />
+						</TouchableOpacity>
+						<TouchableOpacity
+							onPress={() => onShare && onShare(job.uri)}
+							style={styles.roundBtn}>
+							<MaterialIcons name='share' size={18} color={COLORS.textDim} />
+						</TouchableOpacity>
+					</>
 				) : (
 					<View style={styles.roundBtn}>
-						<MaterialIcons
-							name={job.status === JOB.DONE ? 'check-circle' : 'schedule'}
-							size={20}
-							color={job.status === JOB.DONE ? COLORS.success : COLORS.textDim}
-						/>
+						<MaterialIcons name='schedule' size={20} color={COLORS.textDim} />
 					</View>
 				)}
 			</View>
@@ -157,54 +184,126 @@ function JobCard({ job, onPause, onResume, onCancel, onRetry, onRemove }) {
 	);
 }
 
-export default function ProgressScreen() {
+export default function ProgressScreen({ onPlay, onShare, onOpenSettings }) {
 	const { jobs, pause, resume, cancel, retry, remove, clearFinished } =
 		useDownloads();
 
 	const hasFinished = jobs.some((j) => !isActive(j.status));
 
+	const transferring = jobs.some(
+		(j) => j.status === JOB.DOWNLOADING || j.status === JOB.PROBING,
+	);
+
+	// An ad always sits BELOW the downloads, including mid-transfer.
+	//
+	// Position does the work that suppression used to. Nothing is ever above or
+	// beside a progress bar the user is watching, so it isn't in the way — but
+	// it is on screen, which the previous rules prevented almost always: the
+	// list is usually one or two rows, so "more than 2 rows" plus "not while
+	// downloading" meant the slot only filled when Progress was empty.
+	//
+	// Interleaved ads between rows still hold back during an active transfer,
+	// since those DO land next to live progress.
+	const showInlineAds =
+		!(SUPPRESS_ADS_WHILE_DOWNLOADING && transferring) &&
+		jobs.length > PROGRESS_AD_EVERY_ROWS;
+
+	const rows = [];
+	jobs.forEach((job, i) => {
+		rows.push({ type: 'job', key: job.id, job });
+		const isLast = i === jobs.length - 1;
+		if (showInlineAds && !isLast && (i + 1) % PROGRESS_AD_EVERY_ROWS === 0) {
+			rows.push({ type: 'ad', key: `ad-${job.id}` });
+		}
+	});
+
 	return (
 		<View style={styles.container}>
 			<View style={styles.headerBar}>
 				<Text style={styles.headerTitle}>Progress</Text>
-				{hasFinished && (
-					<TouchableOpacity onPress={clearFinished} style={styles.clearBtn}>
-						<Text style={styles.clearText}>Clear finished</Text>
-					</TouchableOpacity>
+				<View style={styles.headerActions}>
+					{hasFinished && (
+						<TouchableOpacity onPress={clearFinished} style={styles.clearBtn}>
+							<Text style={styles.clearText}>Clear finished</Text>
+						</TouchableOpacity>
+					)}
+					{/* Settings moved out of the app bar when the banner took that row. */}
+					{onOpenSettings && (
+						<TouchableOpacity
+							onPress={onOpenSettings}
+							style={styles.settingsIcon}>
+							<MaterialIcons name='settings' size={22} color={COLORS.textDim} />
+						</TouchableOpacity>
+					)}
+				</View>
+			</View>
+
+			{/*
+			  The queue area. Whichever of these two renders, it must NOT contain
+			  the ad — see the persistent slot below.
+			*/}
+			<View style={styles.queue}>
+				{jobs.length === 0 ? (
+					<ScrollView
+						contentContainerStyle={styles.emptyScroll}
+						showsVerticalScrollIndicator={false}>
+						<View style={styles.empty}>
+							<MaterialIcons
+								name='download-for-offline'
+								size={78}
+								color={COLORS.surfaceHighlight}
+							/>
+							<Text style={styles.emptyTitle}>Nothing downloading</Text>
+							<Text style={styles.emptySub}>
+								Open a video in the Browse tab and tap Download. Anything in
+								progress appears here.
+							</Text>
+						</View>
+					</ScrollView>
+				) : (
+					<FlatList
+						data={rows}
+						keyExtractor={(r) => r.key}
+						showsVerticalScrollIndicator={false}
+						contentContainerStyle={{ paddingBottom: 12 }}
+						renderItem={({ item: row }) =>
+							row.type === 'ad' ? (
+								<NativeAdCard variant='large' />
+							) : (
+								<JobCard
+									job={row.job}
+									onPause={pause}
+									onResume={resume}
+									onCancel={cancel}
+									onRetry={retry}
+									onRemove={remove}
+									onPlay={onPlay}
+									onShare={onShare}
+								/>
+							)
+						}
+					/>
 				)}
 			</View>
 
-			{jobs.length === 0 ? (
-				<View style={styles.empty}>
-					<MaterialIcons
-						name='download-for-offline'
-						size={78}
-						color={COLORS.surfaceHighlight}
-					/>
-					<Text style={styles.emptyTitle}>Nothing downloading</Text>
-					<Text style={styles.emptySub}>
-						Open a video in the Browse tab and tap the download button. Files pull
-						in parallel straight from the source.
-					</Text>
-				</View>
-			) : (
-				<FlatList
-					data={jobs}
-					keyExtractor={(j) => j.id}
-					showsVerticalScrollIndicator={false}
-					contentContainerStyle={{ paddingBottom: 24 }}
-					renderItem={({ item }) => (
-						<JobCard
-							job={item}
-							onPause={pause}
-							onResume={resume}
-							onCancel={cancel}
-							onRetry={retry}
-							onRemove={remove}
-						/>
-					)}
-				/>
-			)}
+			{/*
+			  ONE ad slot, outside the empty/list branch, mounted for as long as
+			  the Progress tab is.
+
+			  It used to live inside both branches. That looks equivalent and is
+			  not: starting a download swaps ScrollView for FlatList, which
+			  unmounts the card — destroying a loaded ad — and mounts a fresh one
+			  that has to request again from scratch. Every transition threw away
+			  a working ad and gambled on a new fill, which is why it only ever
+			  appeared on a screen that had been sitting still (i.e. after Clear
+			  finished).
+
+			  Kept below the queue so it is never above or beside a live progress
+			  bar.
+			*/}
+			<View style={styles.footerAd}>
+				<NativeAdCard variant='large' />
+			</View>
 		</View>
 	);
 }
@@ -222,6 +321,12 @@ const styles = StyleSheet.create({
 		fontWeight: '900',
 		color: COLORS.textMain,
 		letterSpacing: -0.5,
+	},
+	headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+	settingsIcon: {
+		backgroundColor: COLORS.surface,
+		padding: 10,
+		borderRadius: 12,
 	},
 	clearBtn: {
 		paddingHorizontal: 12,
@@ -289,11 +394,14 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 	},
 
+	// The queue takes the space it needs; the ad slot below keeps its own.
+	queue: { flex: 1 },
+	emptyScroll: { flexGrow: 1, justifyContent: 'center', paddingBottom: 8 },
+	footerAd: { marginTop: 8, marginBottom: 8 },
 	empty: {
-		flex: 1,
 		justifyContent: 'center',
 		alignItems: 'center',
-		paddingBottom: 80,
+		paddingVertical: 28,
 		paddingHorizontal: 20,
 	},
 	emptyTitle: {

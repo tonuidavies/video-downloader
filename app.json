@@ -43,8 +43,8 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-5117316644857484~5868982969",
-          "iosAppId": "ca-app-pub-5117316644857484~5868982969"
+          "androidAppId": "ca-app-pub-5117316644857484~6943234711",
+          "iosAppId": "ca-app-pub-5117316644857484~6667188538"
         }
       ],
       [
@@ -55,7 +55,13 @@
           "isAccessMediaLocationEnabled": true
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "This lets us show ads that are relevant to you. Declining keeps the app fully working — you'll just see less relevant ads."
+        }
+      ]
     ],
     "extra": {
       "eas": {

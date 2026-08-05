@@ -9,7 +9,13 @@ export const { width: SCREEN_W } = Dimensions.get('window');
 // Layout
 export const H_PAD = 20;
 export const GRID_GAP = 14;
-export const CARD_W = (SCREEN_W - H_PAD * 2 - GRID_GAP) / 2;
+
+// Finished grid: three columns rather than two. Smaller tiles mean a row of
+// videos AND a native ad both fit above the fold, instead of the ad only
+// appearing after a scroll.
+export const LIBRARY_COLUMNS = 3;
+export const CARD_W =
+	(SCREEN_W - H_PAD * 2 - GRID_GAP * (LIBRARY_COLUMNS - 1)) / LIBRARY_COLUMNS;
 
 // Shared app key sent as X-API-Key on every backend call.
 export const API_KEY =
@@ -64,7 +70,21 @@ export const MAX_PARALLEL_DOWNLOADS = 2;
 //
 // Kept because the chunk protocol, backpressure and ordering guarantees are
 // sound and tested — a same-origin CDN would work fine.
-export const ENABLE_WEBVIEW_BRIDGE = false;
+//
+// ---------------------------------------------------------------------------
+// Back ON.
+// ---------------------------------------------------------------------------
+// The paragraph above is my reasoning for switching it off, and it is only
+// half right. CORS blocks a cross-origin fetch *when the CDN sends no
+// Access-Control-Allow-Origin* — several of these do send one, and the ones
+// that don't simply make this engine fail, which costs nothing because it
+// runs last, after every native attempt.
+//
+// It is on because it is the one path that fetches with the page's own
+// session, from the page's own origin, with HttpOnly cookies applied by the
+// browser rather than reconstructed by us. That is a genuinely different
+// request from anything the native side can make.
+export const ENABLE_WEBVIEW_BRIDGE = true;
 
 // ==========================================================================
 // Parallel byte-range engine — OFF.
@@ -83,17 +103,26 @@ export const ENABLE_WEBVIEW_BRIDGE = false;
 export const ENABLE_PARALLEL_ENGINE = false;
 
 // ==========================================================================
-// Segmented streams (HLS / DASH) — OFF until the crash fixes are confirmed.
+// Segmented streams (HLS / DASH) — OFF. Leave it off.
 // ==========================================================================
 // When true, a captured .m3u8 / .mpd is assembled on-device from its segments
 // (see manifest.js) instead of being handed to the backend.
 //
-// This is behind a flag because it is not purely additive: it changes how
-// Facebook, Twitter/X, Reddit and Instagram Stories are handled. Those paths
-// should not shift underneath a build that is still being tested for the
-// OutOfMemory and truncation fixes — one variable at a time.
+// It was switched on once, on the theory that Facebook/X/Pinterest failing
+// with "Cannot reach the server" meant they should never have been asking a
+// server in the first place. That made things worse: Threads, which had been
+// working, broke too. On-device assembly is genuinely not ready for real
+// platform manifests — separate audio/video streams need a muxer this app
+// doesn't have, and the parser has never been run against a live Facebook or
+// X manifest, only synthetic ones in tests.
 //
-// To enable: flip this to true, run `npm test`, rebuild.
+// So manifests go to the backend. That is a real dependency for those
+// platforms, not a temporary one, and it is the state in which all of them
+// were last confirmed working end to end.
+//
+// Before flipping this again: test one live manifest per platform on a device
+// and check what manifest.js actually returns. Unit tests passing means
+// nothing here — they run against manifests this repo wrote itself.
 export const ENABLE_SEGMENT_STREAMS = false;
 
 // How long to wait for the in-page capture before falling back to the backend.
@@ -103,7 +132,9 @@ export const BACKEND_FALLBACK_MS = 2200;
 
 // Ad pacing
 export const INTERSTITIAL_EVERY = 2; // interstitial on every Nth successful download
-export const LIB_AD_EVERY_ROWS = 3; // in-feed banner after every N library rows
+// After every 2 rows, so at three columns an ad is on screen the moment the
+// tab opens rather than only after a scroll.
+export const LIB_AD_EVERY_ROWS = 2;
 
 // Persistence keys
 export const STORAGE_KEYS = {
@@ -114,18 +145,75 @@ export const STORAGE_KEYS = {
 	recent: '@vd_recent',
 };
 
-// AdMob unit IDs — TEST ids in development, your real unit ids in production.
+// ==========================================================================
+// AdMob
+// ==========================================================================
+// Real unit ids per platform; Google's test ids in development. Never ship a
+// build serving real ads to yourself — AdMob treats that as invalid traffic and
+// it is a common way to get an account suspended.
+//
+// The banner ids here were placeholders (…/1234567890) and would simply never
+// have filled.
+//
+// ---------------------------------------------------------------------------
+// TODO (next release, needs AdMob console access)
+// ---------------------------------------------------------------------------
+// These units currently live under an AdMob app entry shared with other apps.
+// That should be one entry per published app, because:
+//
+//   * if any app sharing these units is removed from the Play Store, AdMob
+//     stops serving to that package — and shared units spread the damage to
+//     every app using them. One rejection can silence the whole portfolio.
+//   * all reporting is merged, so you cannot tell which app earns what, or
+//     whether a change helped.
+//   * UMP consent messages are configured per app entry, so one entry cannot
+//     carry a correct message for several apps.
+//
+// Fix: create an AdMob app per published app (linked to its store listing),
+// generate fresh units under each, and replace the values below. The shape
+// here already supports it — it is a values-only change.
+// ---------------------------------------------------------------------------
+const AD_UNITS = {
+	android: {
+		banner: 'ca-app-pub-5117316644857484/3094775036',
+		interstitial: 'ca-app-pub-5117316644857484/2812418014',
+		native: 'ca-app-pub-5117316644857484/1499336348',
+		rewarded: 'ca-app-pub-5117316644857484/3031909867',
+	},
+	ios: {
+		banner: 'ca-app-pub-5117316644857484/3131982217',
+		interstitial: 'ca-app-pub-5117316644857484/5267456898',
+		native: 'ca-app-pub-5117316644857484/2272647952',
+		rewarded: 'ca-app-pub-5117316644857484/7973511284',
+	},
+};
+
+const units = Platform.OS === 'ios' ? AD_UNITS.ios : AD_UNITS.android;
+
+export const BANNER_AD_UNIT_ID = __DEV__ ? TestIds.BANNER : units.banner;
 export const INTERSTITIAL_AD_UNIT_ID = __DEV__
 	? TestIds.INTERSTITIAL
-	: Platform.OS === 'ios'
-		? 'ca-app-pub-5117316644857484/4813266605'
-		: 'ca-app-pub-5117316644857484/7842966656';
+	: units.interstitial;
+export const NATIVE_AD_UNIT_ID = __DEV__ ? TestIds.NATIVE : units.native;
+export const REWARDED_AD_UNIT_ID = __DEV__ ? TestIds.REWARDED : units.rewarded;
 
-export const BANNER_AD_UNIT_ID = __DEV__
-	? TestIds.BANNER
-	: Platform.OS === 'ios'
-		? 'ca-app-pub-5117316644857484/1234567890'
-		: 'ca-app-pub-5117316644857484/0987654321';
+// ---- pacing --------------------------------------------------------------
+// A downloader is a utility: people arrive with a task and want it done. Ads
+// that interrupt that task cost more in uninstalls than they earn.
+//
+// Native ads sit between rows in Progress — scrollable, skippable, never over
+// content. One row of separation is the minimum that still reads as a list
+// rather than a feed of ads.
+export const PROGRESS_AD_EVERY_ROWS = 2;
+
+// The banner lives in the title bar now. The old anchored one sat directly
+// above the tab bar — the classic accidental-click position, and AdMob counts
+// accidental clicks as invalid traffic. Two banners on one screen also tends to
+// depress eCPM rather than double it. Flip to true to run both.
+export const SHOW_BOTTOM_BANNER = false;
+// Never show one while something is actively transferring; that screen is the
+// thing the user is waiting on.
+export const SUPPRESS_ADS_WHILE_DOWNLOADING = true;
 
 export const APP_NAME = 'Video Downloader';
 
@@ -189,7 +277,7 @@ This app is not directed to children under 18.
 We may update this policy; material changes will be reflected in the app.
 
 9. Contact
-Questions about this policy: your-email@example.com`;
+Questions about this policy: omnistackdev@gmail.com`;
 
 // ==========================================
 // Design system

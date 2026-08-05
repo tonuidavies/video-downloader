@@ -130,6 +130,16 @@ export const looksLikeMediaUrl = (u = '', kind = 'net') => {
 	return TRUSTED_KINDS.has(kind);
 };
 
+/**
+ * Audio-only renditions.
+ *
+ * X and Facebook publish audio and video as separate tracks. An audio track
+ * downloads perfectly and leaves the user with a silent file — a success by
+ * every other measure in this app, which is exactly why it has to be refused
+ * by name rather than ranked low.
+ */
+export const AUDIO_ONLY = /\/aud\/|mp4a|\/audio\/|audio_only|\.m4a(\?|$)/i;
+
 /** Junk the CDN serves that is never the thing the user wants. */
 export const isJunkUrl = (u = '') => {
 	const s = String(u).toLowerCase();
@@ -344,9 +354,39 @@ export const INJECTED_JS = `
         } catch(e){}
       }
 
+      // X / Twitter: video_info.variants lists the renditions, and the ones
+      // with content_type video/mp4 are the COMBINED progressive files. What
+      // the page puts on the wire instead is /vid/avc1/… and /aud/mp4a/… —
+      // separate video and audio tracks, which is why downloading what we saw
+      // gave a corrupt or silent file. Highest bitrate wins.
+      try {
+        var vre = /"variants"\\s*:\\s*(\\[[^\\]]*\\])/g;
+        var vm;
+        while ((vm = vre.exec(s)) !== null) {
+          try {
+            var vs = JSON.parse(vm[1]);
+            var best = null;
+            for (var q=0;q<vs.length;q++){
+              var it = vs[q];
+              if (!it || !it.url) continue;
+              if (String(it.content_type||it.type||'').indexOf('mp4') === -1) continue;
+              if (!best || (it.bitrate||0) > (best.bitrate||0)) best = it;
+            }
+            if (best) post(best.url, 'json');
+          } catch(e){}
+        }
+      } catch(e){}
+
       // Single-url keys used across Meta / TikTok / Twitter.
+      //
+      // The Meta ones carry more weight than they look: a Facebook page only
+      // ever exposes per-representation DASH urls on the wire (video with no
+      // audio), so these keys are the sole source of a progressive file that
+      // actually has sound.
       var keys = ['playback_url','progressive_url','video_url','browser_native_hd_url',
-                  'browser_native_sd_url','playAddr','downloadAddr','contentUrl','src_url'];
+                  'browser_native_sd_url','playable_url','playable_url_quality_hd',
+                  'hd_src','sd_src','hd_src_no_ratelimit','sd_src_no_ratelimit',
+                  'playAddr','downloadAddr','contentUrl','src_url'];
       for (var k=0;k<keys.length;k++){
         var re = new RegExp('"'+keys[k]+'"\\\\s*:\\\\s*"([^"]+)"','g');
         var m;
@@ -434,6 +474,21 @@ export const INJECTED_JS = `
     }
   } catch(e){}
 
+  // ---- manual rescan -------------------------------------------------------
+  // The app calls this when the user taps Download and nothing is armed yet.
+  //
+  // It clears the dedupe map first, so everything the page can offer is posted
+  // again — the app may have discarded a candidate, or the user may have
+  // pressed play since the last scan and the real urls only exist now. This is
+  // what the download button should do on a client-side downloader: look
+  // harder at the page. It must never mean "ask a server".
+  window.__vdRescan = function(){
+    try { seen = {}; } catch(e){}
+    try { scanDom(); } catch(e){}
+    try { diag('rescan'); } catch(e){}
+    return true;
+  };
+
   // ---- scheduling ----------------------------------------------------------
   scanDom();
 
@@ -495,6 +550,10 @@ export function parseCaptureMessage(raw) {
 
 	const url = normalizeMediaUrl(msg.url);
 	if (!looksLikeMediaUrl(url, kind) || isJunkUrl(url)) return null;
+
+	// Never arm on an audio track. It downloads cleanly and saves a silent
+	// video, so there is no later check that would catch it.
+	if (AUDIO_ONLY.test(url)) return null;
 
 	return {
 		signal: false,

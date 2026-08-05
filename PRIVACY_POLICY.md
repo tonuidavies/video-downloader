@@ -77,6 +77,6 @@ We may update this Privacy Policy from time to time. Updates will be posted with
 
 If you have questions about this Privacy Policy, contact us at:
 
-Email: support@usesabu.com
+Email: omnistackdev@gmail.com
 
 If this email is not active yet, replace it before submitting to Google Play.

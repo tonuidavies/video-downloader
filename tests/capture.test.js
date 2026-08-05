@@ -289,6 +289,21 @@ describe('candidate ranking', () => {
 		assert.equal(cap.isBackendSignal('json'), false);
 	});
 
+	test('segment streaming stays OFF until proven on a device', () => {
+		// This pins the value rather than reading it, because every other test
+		// here derives its expectation FROM the flag and so passes either way.
+		//
+		// It is pinned OFF, not on. Switching it on broke Threads, which had
+		// been working: manifests stopped going to the backend and on-device
+		// assembly could not replace it. The unit tests below stayed green
+		// throughout — they exercise manifests this repo wrote, not Facebook's.
+		assert.equal(
+			SEGMENTS_ON,
+			false,
+			'on-device assembly is unproven against live platform manifests',
+		);
+	});
+
 	// Manifest handling is gated by ENABLE_SEGMENT_STREAMS, so these assert the
 	// behaviour that matches the flag rather than pinning one state. They stay
 	// meaningful whichever way it is set.

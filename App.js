@@ -24,7 +24,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Sharing from 'expo-sharing';
 import { MaterialIcons } from '@expo/vector-icons';
 
-import { COLORS, APP_NAME, buildApiUrl } from './src/constants';
+import { COLORS, buildApiUrl, SHOW_BOTTOM_BANNER } from './src/constants';
 import {
 	loadConsent,
 	saveConsent,
@@ -34,7 +34,9 @@ import {
 	saveSettings,
 } from './src/storage';
 import { toast } from './src/toast';
-import { AnchoredBanner } from './src/ui';
+import { annotateAvailability } from './src/availability';
+import { initialiseAds } from './src/consent';
+import { AnchoredBanner, HeaderBanner } from './src/ui';
 import { useInterstitialGate } from './src/ads';
 import { DownloadsProvider, useDownloads } from './src/downloads';
 import ConsentGate from './src/ConsentGate';
@@ -69,13 +71,23 @@ export default function App() {
 	// ---- boot ----
 	useEffect(() => {
 		(async () => {
+			// Resolve ad consent before the SDK starts, so the first requests go
+			// out on the right basis. Where no rule applies to the user's region
+			// this returns immediately and ads are personalised — which is most of
+			// the world, and where the app was previously leaving money behind.
+			initialiseAds();
+
 			const [c, g, s] = await Promise.all([
 				loadConsent(),
 				loadGallery(),
 				loadSettings(),
 			]);
 			setConsented(c);
-			setItems(g);
+			// Check on the way in whether each saved file is still readable.
+			// Permission auto-reset and gallery deletions both happen between
+			// sessions, and a tile that opens on black is worse than one that says
+			// the file is gone.
+			setItems(await annotateAvailability(g));
 			setHost(s.host);
 			setConnections(s.connections);
 			setReady(true);
@@ -191,15 +203,13 @@ function Shell({
 		<SafeAreaView style={styles.container}>
 			<StatusBar style='light' />
 
-			<View style={styles.topNav}>
-				<View style={styles.brand}>
-					<MaterialIcons name='download' size={24} color={COLORS.primary} />
-					<Text style={styles.brandText}>{APP_NAME.toUpperCase()}</Text>
-				</View>
-				<TouchableOpacity onPress={() => setShowSettings(true)}>
-					<MaterialIcons name='settings' size={24} color={COLORS.textDim} />
-				</TouchableOpacity>
-			</View>
+			{/*
+			  The title bar is now the banner. It gets the row to itself — no
+			  control sits beside it, because a tap target adjacent to an ad is
+			  how accidental clicks happen, and AdMob counts those as invalid
+			  traffic. Settings moved into each screen's own header.
+			*/}
+			<HeaderBanner />
 
 			{/* All three stay mounted: unmounting Browse would tear down the WebView
 			    and lose the captured media every time you peek at Progress. */}
@@ -214,7 +224,22 @@ function Shell({
 					/>
 				</Page>
 				<Page active={tab === TABS.PROGRESS}>
-					<ProgressScreen />
+					<ProgressScreen
+						onPlay={(job) =>
+							setSelected({
+								id: job.id,
+								title: job.title,
+								thumbnail: job.thumbnail,
+								uri: job.uri,
+								localPath: job.destPath ? `file://${job.destPath}` : null,
+								type: job.isImage ? 'image' : 'video',
+								date: new Date().toLocaleDateString(),
+								size: job.sizeLabel || '',
+							})
+						}
+						onShare={onShare}
+						onOpenSettings={() => setShowSettings(true)}
+					/>
 				</Page>
 				<Page active={tab === TABS.FINISHED}>
 					<LibraryScreen
@@ -227,7 +252,7 @@ function Shell({
 				</Page>
 			</View>
 
-			<AnchoredBanner />
+			{SHOW_BOTTOM_BANNER && <AnchoredBanner />}
 
 			<View style={styles.bottomNav}>
 				<TabButton
@@ -327,24 +352,6 @@ const styles = StyleSheet.create({
 		opacity: 0,
 		zIndex: -1,
 		transform: [{ translateX: 10000 }],
-	},
-	topNav: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-		paddingHorizontal: 20,
-		paddingVertical: 14,
-		backgroundColor: COLORS.background,
-		borderBottomWidth: 1,
-		borderBottomColor: COLORS.border,
-	},
-	brand: { flexDirection: 'row', alignItems: 'center' },
-	brandText: {
-		fontSize: 17,
-		fontWeight: '900',
-		color: COLORS.textMain,
-		letterSpacing: 1.5,
-		marginLeft: 6,
 	},
 	bottomNav: {
 		flexDirection: 'row',

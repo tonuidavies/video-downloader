@@ -20,6 +20,11 @@ import {
 	DEFAULT_HOST,
 	DOWNLOAD_CONNECTIONS,
 } from './constants';
+import {
+	isPersonalized,
+	privacyOptionsRequired,
+	showConsentForm,
+} from './consent';
 
 const CONNECTION_CHOICES = [1, 2, 4, 6, 8];
 
@@ -32,6 +37,34 @@ export default function SettingsSheet({
 }) {
 	const [draftHost, setDraftHost] = useState(host);
 	const [draftConns, setDraftConns] = useState(connections || DOWNLOAD_CONNECTIONS);
+
+	// Whether a consent form applies to this user's region, and what basis ads
+	// are currently served on. Both are read fresh each time the sheet opens —
+	// the answer changes the moment someone uses the form below.
+	const [privacyRequired, setPrivacyRequired] = useState(false);
+	const [personalised, setPersonalised] = useState(isPersonalized());
+	const [busy, setBusy] = useState(false);
+
+	useEffect(() => {
+		if (!visible) return;
+		let cancelled = false;
+		privacyOptionsRequired().then((required) => {
+			if (!cancelled) setPrivacyRequired(required);
+		});
+		setPersonalised(isPersonalized());
+		return () => {
+			cancelled = true;
+		};
+	}, [visible]);
+
+	const openPrivacyOptions = async () => {
+		setBusy(true);
+		await showConsentForm();
+		// Re-read rather than assume: the user may have changed nothing, or
+		// withdrawn consent entirely.
+		setPersonalised(isPersonalized());
+		setBusy(false);
+	};
 
 	// Keep drafts in sync whenever the sheet re-opens.
 	useEffect(() => {
@@ -109,6 +142,52 @@ export default function SettingsSheet({
 							<Text style={styles.saveText}>Save</Text>
 						</LinearGradient>
 					</TouchableOpacity>
+
+					<View style={styles.divider} />
+					<Text style={styles.aboutTitle}>Ads & privacy</Text>
+
+					{/*
+					  Consent withdrawal. GDPR requires that a user who agreed can
+					  change their mind later, so this row is not optional where a
+					  consent form applied.
+
+					  It is hidden elsewhere on purpose: in a region with no consent
+					  requirement there is no decision to revisit, and the row would
+					  open a form that does not exist.
+					*/}
+					{privacyRequired && (
+						<TouchableOpacity
+							activeOpacity={0.8}
+							disabled={busy}
+							onPress={openPrivacyOptions}
+							style={styles.privacyRow}>
+							<MaterialIcons
+								name='privacy-tip'
+								size={20}
+								color={COLORS.tertiary}
+							/>
+							<View style={{ flex: 1, marginLeft: 12 }}>
+								<Text style={styles.privacyTitle}>Ad privacy choices</Text>
+								<Text style={styles.privacyBody}>
+									{busy
+										? 'Opening…'
+										: 'Change what data is used to personalise your ads'}
+								</Text>
+							</View>
+							<MaterialIcons
+								name='chevron-right'
+								size={22}
+								color={COLORS.textDim}
+							/>
+						</TouchableOpacity>
+					)}
+
+					{/* Say plainly which kind of ads are being served. */}
+					<Text style={styles.adState}>
+						{personalised
+							? 'Ads are personalised based on your choices.'
+							: 'Ads are not personalised.'}
+					</Text>
 
 					<View style={styles.divider} />
 					<Text style={styles.aboutTitle}>About & Legal</Text>
@@ -199,6 +278,24 @@ const styles = StyleSheet.create({
 		marginBottom: 10,
 	},
 	about: { color: COLORS.textDim, fontSize: 13, lineHeight: 20 },
+	privacyRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		backgroundColor: COLORS.background,
+		borderRadius: 14,
+		paddingHorizontal: 14,
+		paddingVertical: 14,
+		borderWidth: 1,
+		borderColor: COLORS.border,
+	},
+	privacyTitle: { color: COLORS.textMain, fontSize: 14, fontWeight: '700' },
+	privacyBody: { color: COLORS.textDim, fontSize: 11, marginTop: 2 },
+	adState: {
+		color: COLORS.textDim,
+		fontSize: 11,
+		marginTop: 10,
+		lineHeight: 16,
+	},
 	link: {
 		color: COLORS.tertiary,
 		fontSize: 13,

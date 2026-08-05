@@ -200,6 +200,35 @@ describe('backend usage stays a fallback', () => {
 		assert.deepEqual(callers, []);
 	});
 
+	test('the download button never asks the server', () => {
+		// This is a client-side downloader. Tapping Download with nothing armed
+		// used to call the backend, so the app told people "Cannot reach the
+		// server. Check the address in Settings." — about a server they do not
+		// run, for a page it can usually read on its own.
+		const home = read('src/HomeScreen.js');
+		const fab = home.slice(
+			home.indexOf('{/* Download FAB */}'),
+			home.indexOf('<LinearGradient', home.indexOf('{/* Download FAB */}')),
+		);
+		assert.ok(fab.length > 0, 'the FAB must exist');
+		assert.match(fab, /rescanPage\(\)/);
+		assert.equal(
+			/triggerExtraction/.test(fab),
+			false,
+			'the FAB must not reach for the backend',
+		);
+	});
+
+	test('a rescan re-reads the page itself', () => {
+		const home = read('src/HomeScreen.js');
+		assert.match(home, /window\.__vdRescan && window\.__vdRescan\(\)/);
+		// And the script must actually expose it, clearing its dedupe map so
+		// everything the page holds is offered again.
+		const cap = read('src/capture.js');
+		assert.match(cap, /window\.__vdRescan = function/);
+		assert.match(cap, /try \{ seen = \{\}; \} catch\(e\)\{\}/);
+	});
+
 	test('the browser only escalates for supported links', () => {
 		// Arming the backend fallback on every page load would ship the user's
 		// entire browsing history — session tokens included — off the device.

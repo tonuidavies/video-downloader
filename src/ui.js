@@ -7,6 +7,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { COLORS, BANNER_AD_UNIT_ID } from './constants';
+import { adRequestOptions } from './consent';
 
 // Thumbnail with graceful fallback (remote thumbs can expire / fail to load).
 export const Thumb = React.memo(function Thumb({
@@ -61,14 +62,40 @@ export function Logo({ source, size = 88 }) {
 	);
 }
 
-// Persistent anchored banner.
+/**
+ * Banner in place of the app title bar.
+ *
+ * It gets its own full-width row with nothing beside it. Putting a control
+ * next to a banner is how accidental clicks happen, and accidental clicks are
+ * what AdMob counts as invalid traffic — so the settings button lives in each
+ * screen's own header instead.
+ */
+export function HeaderBanner() {
+	return (
+		<View style={styles.headerBanner}>
+			<BannerAd
+				unitId={BANNER_AD_UNIT_ID}
+				size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+				requestOptions={adRequestOptions()}
+			/>
+		</View>
+	);
+}
+
+/**
+ * Persistent anchored banner above the tab bar.
+ *
+ * Off by default: sitting directly above navigation is the classic accidental
+ * click position, and a second banner on the same screen tends to depress eCPM
+ * rather than double it. Kept so it can be switched back on in one place.
+ */
 export function AnchoredBanner() {
 	return (
 		<View style={styles.bottomBanner}>
 			<BannerAd
 				unitId={BANNER_AD_UNIT_ID}
 				size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-				requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+				requestOptions={adRequestOptions()}
 			/>
 		</View>
 	);
@@ -96,5 +123,14 @@ const styles = StyleSheet.create({
 		backgroundColor: COLORS.background,
 		borderTopWidth: 1,
 		borderTopColor: COLORS.border,
+	},
+	headerBanner: {
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: COLORS.background,
+		borderBottomWidth: 1,
+		borderBottomColor: COLORS.border,
+		// Reserve the row so content below doesn't jump when the ad fills.
+		minHeight: 52,
 	},
 });

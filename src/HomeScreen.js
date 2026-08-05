@@ -23,7 +23,6 @@ import {
 	Keyboard,
 	AppState,
 	Animated,
-	FlatList,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
@@ -68,7 +67,16 @@ import {
 import { extractMedia } from './api';
 import { useDownloads } from './downloads';
 import { Logo, Thumb } from './ui';
+import NativeAdCard from './NativeAdCard';
 import { toast } from './toast';
+
+/**
+ * Where the sheet starts its slide-in from.
+ *
+ * Only ever an animation start point now — the sheet is unmounted when closed,
+ * so this number can never leave part of it on screen.
+ */
+const SHEET_HIDDEN_Y = 600;
 
 /**
  * Address bar.
@@ -134,6 +142,8 @@ export default function HomeScreen({
 	const [probe, setProbe] = useState(null); // { size, acceptsRanges } for format 0
 	const [showSheet, setShowSheet] = useState(false);
 	const [ack, setAck] = useState(false);
+	const [pickedFormat, setPickedFormat] = useState(0);
+	const nudgeAnim = useRef(new Animated.Value(0)).current;
 	// True while a download is being fetched by the page itself. The WebView
 	// must stay mounted for that — it is the thing holding the session.
 	const [bridgeBusy, setBridgeBusy] = useState(false);
@@ -144,7 +154,22 @@ export default function HomeScreen({
 
 	const lastExtractedUrl = useRef('');
 	const lastClip = useRef('');
-	const slideAnim = useRef(new Animated.Value(600)).current;
+	// Where the browser actually is right now, which is NOT browserUrl.
+	//
+	// browserUrl is only set when you open a link. The WebView is unmounted
+	// whenever the Browse tab is hidden (it holds a lot of memory while a video
+	// page is playing), and on remount it reloaded `browserUrl` — the page you
+	// first opened. So every trip to Progress and back dropped you at the same
+	// place, no matter how far you had browsed. This ref is what gets restored.
+	const currentUrlRef = useRef(null);
+	const rescansRef = useRef(0);
+	// True once this page has told us it runs an MSE/HLS player, which changes
+	// what a "nothing found yet" message should say.
+	const sawSignalRef = useRef(false);
+	const slideAnim = useRef(new Animated.Value(SHEET_HIDDEN_Y)).current;
+	// Mirrors showSheet for the onLayout handler, which must not re-run the
+	// animation just to read current state.
+	const showSheetRef = useRef(false);
 
 	const mediaRef = useRef(null);
 	const fetchingRef = useRef(false);
@@ -162,6 +187,23 @@ export default function HomeScreen({
 	useEffect(() => {
 		fetchingRef.current = fetching;
 	}, [fetching]);
+	useEffect(() => {
+		showSheetRef.current = showSheet;
+	}, [showSheet]);
+
+	// What the WebView should load when it mounts.
+	//
+	// Deliberately a state value that changes ONLY when the browser opens a new
+	// link or the tab becomes visible again. Feeding it the live url on every
+	// render would make react-native-webview reload the page it is already on.
+	const [mountUrl, setMountUrl] = useState(null);
+	useEffect(() => {
+		if (!browserUrl) {
+			setMountUrl(null);
+			return;
+		}
+		if (active) setMountUrl(currentUrlRef.current || browserUrl);
+	}, [active, browserUrl]);
 
 	useEffect(
 		() => () => {
@@ -190,14 +232,50 @@ export default function HomeScreen({
 		return () => sub.remove();
 	}, [checkClipboard]);
 
+	// The sheet is MOUNTED only while it is open (see the render), so this only
+	// ever animates it in. Hiding is not an animation any more.
+	//
+	// Two attempts at hiding it by sliding it off-screen have now reached you
+	// with the sheet still visible: first a hardcoded 600px, then the measured
+	// height. Both depend on a number being right at the moment it is read, and
+	// on a device that number can be stale, mid-layout, or measured before the
+	// content settles. Not rendering has no such failure mode.
 	useEffect(() => {
+		if (!showSheet) return;
+		slideAnim.setValue(SHEET_HIDDEN_Y);
 		Animated.spring(slideAnim, {
-			toValue: showSheet ? 0 : 600,
+			toValue: 0,
 			friction: 9,
 			tension: 55,
 			useNativeDriver: true,
 		}).start();
 	}, [showSheet, slideAnim]);
+
+	// A single downward nudge when the sheet opens. Enough to read the button as
+	// an action without turning into a distraction that loops forever.
+	useEffect(() => {
+		if (!showSheet) return;
+		nudgeAnim.setValue(0);
+		Animated.sequence([
+			Animated.delay(280),
+			Animated.timing(nudgeAnim, {
+				toValue: 6,
+				duration: 220,
+				useNativeDriver: true,
+			}),
+			Animated.spring(nudgeAnim, {
+				toValue: 0,
+				friction: 4,
+				tension: 120,
+				useNativeDriver: true,
+			}),
+		]).start();
+	}, [showSheet, nudgeAnim]);
+
+	// A new page means a new set of formats; keep the selection in range.
+	useEffect(() => {
+		setPickedFormat(0);
+	}, [media]);
 
 	// =====================================================================
 	// BACKEND EXTRACTION (fallback)
@@ -309,14 +387,15 @@ export default function HomeScreen({
 		// moment later and is assembled locally, so we only start the fallback
 		// clock. With it off, this is the old behaviour: go to the backend now.
 		if (cand.signal || isBackendSignal(cand.kind)) {
-			if (!mediaRef.current && !fetchingRef.current) {
-				if (ENABLE_SEGMENT_STREAMS) {
-					armFallbackTimer(pageUrl);
-				} else {
-					if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
-					extractRef.current(pageUrl);
-				}
-			}
+			// The page runs an MSE/HLS player. That is not a failure — it means
+			// the real urls appear on the wire once playback starts, which is
+			// what the rescan message tells the user.
+			sawSignalRef.current = true;
+			// Start the clock rather than calling the server on the spot. The
+			// signal fires when a PLAYER is detected, before the page has
+			// requested any media, so going straight to the backend pre-empts the
+			// capture that would have succeeded a moment later.
+			if (!mediaRef.current && !fetchingRef.current) armFallbackTimer(pageUrl);
 			return;
 		}
 
@@ -340,7 +419,10 @@ export default function HomeScreen({
 	// ---- navigation --------------------------------------------------------
 	const resetForNewPage = useCallback((url) => {
 		pageUrlRef.current = url;
+		currentUrlRef.current = url;
 		bestRef.current = { key: url, rank: 0 };
+		sawSignalRef.current = false;
+		rescansRef.current = 0;
 		probeSeqRef.current += 1;
 		if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
 		setMedia(null);
@@ -354,6 +436,39 @@ export default function HomeScreen({
 		fallbackTimerRef.current = setTimeout(() => {
 			if (!mediaRef.current && !fetchingRef.current) extractRef.current(url);
 		}, BACKEND_FALLBACK_MS);
+	}, []);
+
+	/**
+	 * Tapping Download with nothing armed: look harder at the PAGE.
+	 *
+	 * This used to call the backend, which is why a client-side downloader was
+	 * telling people "Cannot reach the server. Check the address in Settings."
+	 * — about a server they do not run, for a page the app can usually read on
+	 * its own. The message was both wrong and unactionable.
+	 *
+	 * A rescan clears the capture script's dedupe map and re-reads the DOM and
+	 * every embedded JSON block. That genuinely finds things a first pass
+	 * missed: the page hydrates late, or the user has pressed play since, and
+	 * on Facebook and X the progressive url only appears once the player has
+	 * asked for it.
+	 */
+	const rescanPage = useCallback(() => {
+		const web = webRef.current;
+		if (!web) return toast('Open a link first.');
+
+		rescansRef.current += 1;
+		web.injectJavaScript('window.__vdRescan && window.__vdRescan(); true;');
+		toast('Scanning this page…');
+
+		// Give the page a moment, then say something true about what happened.
+		setTimeout(() => {
+			if (mediaRef.current) return;
+			toast(
+				sawSignalRef.current
+					? 'Play the video for a second, then tap again.'
+					: 'No video found on this page yet.',
+			);
+		}, 1400);
 	}, []);
 
 	const openBrowser = useCallback(
@@ -395,6 +510,8 @@ export default function HomeScreen({
 			const url = nav?.url;
 			if (!url || !url.startsWith('http')) return;
 			setUrlInput(url);
+			// Remember where we actually are, for when the WebView is remounted.
+			currentUrlRef.current = url;
 			if (url === pageUrlRef.current) return;
 
 			// Reset on ANY navigation, not just supported links. Otherwise browsing
@@ -531,6 +648,16 @@ export default function HomeScreen({
 						))}
 					</View>
 				</View>
+
+				{/*
+				  Below everything the user came here for: the input, the clipboard
+				  prompt and the platform list all sit above it, and it scrolls
+				  rather than pinning. Nothing to tap near it, so it cannot catch a
+				  stray press meant for the address bar.
+				*/}
+				<View style={styles.homeAd}>
+					<NativeAdCard />
+				</View>
 			</ScrollView>
 		);
 	}
@@ -540,6 +667,25 @@ export default function HomeScreen({
 	// =====================================================================
 	const formatCount = media?.formats?.length || 0;
 	const probeSize = probe?.size ? humanSize(probe.size) : null;
+
+	// The format the CTA will actually download, and a label that says so.
+	const activeFormat =
+		media?.formats?.[Math.min(pickedFormat, formatCount - 1)] ||
+		media?.formats?.[0] ||
+		null;
+	const activeSize =
+		humanSize(activeFormat?.contentLength) ||
+		(activeFormat === media?.formats?.[0] && probe?.size
+			? humanSize(probe.size)
+			: null);
+	const isImageFormat = (activeFormat?.mimeType || '').includes('image');
+	const ctaLabel = [
+		isImageFormat ? 'Save image' : 'Download',
+		formatCount > 1 && activeFormat ? qualityLabel(activeFormat) : null,
+		activeSize,
+	]
+		.filter(Boolean)
+		.join(' · ');
 	const sheetSubText = probeSize
 		? probe.acceptsRanges
 			? `${probeSize} · parallel download ready`
@@ -566,22 +712,30 @@ export default function HomeScreen({
 			</View>
 
 			{/*
-			  Mounted only while the Browse tab is showing.
+			  Mounted while Browse is showing — AND while any download is running.
 
-			  Keeping it alive across tab switches was a regression: a social
-			  video page runs an MSE player that buffers segments, so the WebView
-			  stays resident and holding memory for the entire download — far more
-			  than the download itself ever uses, and the likeliest reason the heap
-			  was already full when the downloader asked for its next 8 KB.
+			  Unmounting on tab switch is a memory measure: a social video page
+			  runs an MSE player that buffers segments, so the WebView holds far
+			  more memory than the download itself, and that is the likeliest
+			  reason the heap was full when the downloader asked for its next 8 KB.
 
-			  Nothing is lost by unmounting. The captured media lives in React
-			  state, so the download button stays armed; only the page needs
+			  But `activeCount > 0` has to be part of the condition, not just
+			  `bridgeBusy`. Starting a download switches you to the Progress tab,
+			  which unmounts this immediately — long before the native engines
+			  have failed and the bridge is reached. By then `getBridgeInjector()`
+			  points at a WebView that no longer exists, so the fallback silently
+			  could never run. bridgeBusy is set once the bridge is ALREADY going,
+			  which is too late to keep alive the thing it needs.
+
+			  Nothing is lost by unmounting otherwise. The captured media lives in
+			  React state, so the download button stays armed; only the page needs
 			  reloading if you come back.
 			*/}
-			{active || bridgeBusy ? (
+			{active || bridgeBusy || activeCount > 0 ? (
 			<WebView
 				ref={webRef}
-				source={{ uri: browserUrl }}
+				// Where we actually are, not where we started. See mountUrl.
+				source={{ uri: mountUrl || browserUrl }}
 				style={styles.webview}
 				userAgent={MOBILE_UA}
 				allowsInlineMediaPlayback
@@ -626,9 +780,9 @@ export default function HomeScreen({
 				style={styles.fabWrapper}
 				activeOpacity={0.85}
 				onPress={() => {
-					if (media) setShowSheet(true);
-					else if (fetching) toast('Scanning this page…');
-					else triggerExtraction(urlInput || browserUrl, { manual: true });
+					if (media) return setShowSheet(true);
+					if (fetching) return toast('Scanning this page…');
+					rescanPage();
 				}}>
 				<LinearGradient
 					colors={
@@ -663,8 +817,22 @@ export default function HomeScreen({
 				</TouchableOpacity>
 			)}
 
-			{/* Preview sheet */}
-			<Animated.View style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}>
+			{/*
+			  Preview sheet.
+
+			  Mounted only when something is actually armed. It used to render
+			  unconditionally and rely on being pushed 600px down to stay out of
+			  sight — so an empty bordered card was always sitting there, and any
+			  time the sheet grew past that hardcoded distance (more content, a
+			  denser screen) part of it stayed on screen looking like a download
+			  window that opened by itself.
+
+			  The slide distance is now measured from the sheet's real height, and
+			  it cannot receive touches while hidden.
+			*/}
+			{showSheet && !!media && (
+			<Animated.View
+				style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}>
 				{media && (
 					<View>
 						<View style={styles.sheetHeader}>
@@ -700,41 +868,73 @@ export default function HomeScreen({
 							</Text>
 						</TouchableOpacity>
 
-						<FlatList
-							data={media.formats}
-							keyExtractor={(f) => f._key}
-							horizontal
-							showsHorizontalScrollIndicator={false}
-							contentContainerStyle={{ paddingVertical: 2 }}
-							renderItem={({ item, index }) => {
-								const size =
-									humanSize(item.contentLength) ||
-									(index === 0 && probe?.size ? humanSize(probe.size) : null);
-								return (
-									<TouchableOpacity
-										style={[styles.formatBtn, !ack && styles.formatBtnDim]}
-										activeOpacity={0.85}
-										onPress={() => onPick(item)}>
-										<MaterialIcons
-											name={
-												(item.mimeType || '').includes('image')
-													? 'image'
-													: 'file-download'
-											}
-											size={22}
-											color={COLORS.background}
-										/>
-										<View style={{ marginLeft: 8 }}>
-											<Text style={styles.formatQuality}>{qualityLabel(item)}</Text>
-											{!!size && <Text style={styles.formatSize}>{size}</Text>}
-										</View>
-									</TouchableOpacity>
-								);
-							}}
-						/>
+						{/*
+						  Quality chips only appear when there is a genuine choice.
+						  A lone "720p" chip read as a label rather than a button —
+						  people could not tell it was the thing to tap.
+						*/}
+						{media.formats.length > 1 && (
+							<View style={styles.qualityRow}>
+								{media.formats.map((f, i) => {
+									const on = i === pickedFormat;
+									return (
+										<TouchableOpacity
+											key={f._key}
+											activeOpacity={0.85}
+											onPress={() => setPickedFormat(i)}
+											style={[styles.qualityChip, on && styles.qualityChipOn]}>
+											<Text
+												style={[styles.qualityText, on && styles.qualityTextOn]}>
+												{qualityLabel(f)}
+											</Text>
+										</TouchableOpacity>
+									);
+								})}
+							</View>
+						)}
+
+						{/* The action itself: unmistakably a button, and it says what it
+						    does. The arrow nudges once on arrival to draw the eye. */}
+						<Animated.View style={{ transform: [{ translateY: nudgeAnim }] }}>
+							<TouchableOpacity
+								activeOpacity={0.9}
+								disabled={!ack}
+								onPress={() => onPick(activeFormat)}>
+								<LinearGradient
+									colors={
+										ack
+											? [COLORS.primaryContainer, COLORS.secondary]
+											: ['#2c2c33', '#3a3a44']
+									}
+									start={{ x: 0, y: 0 }}
+									end={{ x: 1, y: 0 }}
+									style={styles.downloadCta}>
+									<MaterialIcons
+										name={
+											(activeFormat?.mimeType || '').includes('image')
+												? 'image'
+												: 'file-download'
+										}
+										size={24}
+										color={ack ? '#fff' : COLORS.textDim}
+									/>
+									<Text
+										style={[styles.downloadCtaText, !ack && styles.ctaTextDim]}>
+										{ctaLabel}
+									</Text>
+								</LinearGradient>
+							</TouchableOpacity>
+						</Animated.View>
+
+						{!ack && (
+							<Text style={styles.ctaHint}>
+								Tick the box above to enable the download
+							</Text>
+						)}
 					</View>
 				)}
 			</Animated.View>
+			)}
 		</View>
 	);
 }
@@ -844,6 +1044,7 @@ const styles = StyleSheet.create({
 		borderColor: COLORS.border,
 	},
 	platformText: { color: COLORS.textMain, fontSize: 12, fontWeight: '600' },
+	homeAd: { width: '100%', marginTop: 24 },
 	webview: { flex: 1, backgroundColor: COLORS.background },
 	fabWrapper: {
 		position: 'absolute',
@@ -967,4 +1168,42 @@ const styles = StyleSheet.create({
 	formatBtnDim: { opacity: 0.45 },
 	formatQuality: { color: COLORS.background, fontSize: 15, fontWeight: '800' },
 	formatSize: { color: '#555', fontSize: 11, fontWeight: '600', marginTop: 1 },
+
+	qualityRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+	qualityChip: {
+		paddingHorizontal: 14,
+		paddingVertical: 8,
+		borderRadius: 12,
+		backgroundColor: COLORS.background,
+		borderWidth: 1,
+		borderColor: COLORS.border,
+	},
+	qualityChipOn: {
+		backgroundColor: COLORS.surfaceHighlight,
+		borderColor: COLORS.primary,
+	},
+	qualityText: { color: COLORS.textDim, fontSize: 13, fontWeight: '700' },
+	qualityTextOn: { color: COLORS.textMain },
+
+	downloadCta: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'center',
+		height: 54,
+		borderRadius: 16,
+	},
+	downloadCtaText: {
+		color: '#fff',
+		fontSize: 16,
+		fontWeight: '800',
+		marginLeft: 10,
+		letterSpacing: 0.3,
+	},
+	ctaTextDim: { color: COLORS.textDim },
+	ctaHint: {
+		color: COLORS.textDim,
+		fontSize: 11,
+		textAlign: 'center',
+		marginTop: 8,
+	},
 });

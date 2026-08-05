@@ -2,18 +2,22 @@
 // Interstitial ad gate (balanced frequency) as a reusable hook.
 // ==========================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import mobileAds, {
-	InterstitialAd,
-	AdEventType,
-} from 'react-native-google-mobile-ads';
+import { InterstitialAd, AdEventType } from 'react-native-google-mobile-ads';
 import { INTERSTITIAL_AD_UNIT_ID, INTERSTITIAL_EVERY } from './constants';
+import { adRequestOptions } from './consent';
 
-const interstitial = InterstitialAd.createForAdRequest(
-	INTERSTITIAL_AD_UNIT_ID,
-	{
-		requestNonPersonalizedAdsOnly: true,
-	},
-);
+// Created lazily so it picks up the consent decision, which is resolved on
+// launch. Building it at module load would bake in the pre-consent default.
+let interstitial = null;
+const getInterstitial = () => {
+	if (!interstitial) {
+		interstitial = InterstitialAd.createForAdRequest(
+			INTERSTITIAL_AD_UNIT_ID,
+			adRequestOptions(),
+		);
+	}
+	return interstitial;
+};
 
 export function useInterstitialGate() {
 	const [loaded, setLoaded] = useState(false);
@@ -21,28 +25,28 @@ export function useInterstitialGate() {
 	const pendingRef = useRef(null);
 
 	useEffect(() => {
-		try {
-			mobileAds().initialize();
-		} catch (e) {}
+		// Initialisation now happens in consent.js, after the consent basis is
+		// resolved. Calling it here as well would fire the first requests before
+		// we know whether the user allows personalised ads.
 
-		const onLoaded = interstitial.addAdEventListener(AdEventType.LOADED, () =>
+		const onLoaded = getInterstitial().addAdEventListener(AdEventType.LOADED, () =>
 			setLoaded(true),
 		);
-		const onClosed = interstitial.addAdEventListener(AdEventType.CLOSED, () => {
+		const onClosed = getInterstitial().addAdEventListener(AdEventType.CLOSED, () => {
 			setLoaded(false);
 			try {
-				interstitial.load();
+				getInterstitial().load();
 			} catch (e) {}
 			const fn = pendingRef.current;
 			pendingRef.current = null;
 			if (fn) fn();
 		});
-		const onError = interstitial.addAdEventListener(AdEventType.ERROR, () =>
+		const onError = getInterstitial().addAdEventListener(AdEventType.ERROR, () =>
 			setLoaded(false),
 		);
 
 		try {
-			interstitial.load();
+			getInterstitial().load();
 		} catch (e) {}
 
 		return () => {
@@ -60,7 +64,7 @@ export function useInterstitialGate() {
 			if (due) {
 				pendingRef.current = run;
 				try {
-					interstitial.show();
+					getInterstitial().show();
 				} catch (e) {
 					pendingRef.current = null;
 					run();
@@ -79,7 +83,7 @@ export function useInterstitialGate() {
 		countRef.current += 1;
 		if (loaded && countRef.current % INTERSTITIAL_EVERY === 0) {
 			try {
-				interstitial.show();
+				getInterstitial().show();
 			} catch (e) {}
 		}
 	}, [loaded]);

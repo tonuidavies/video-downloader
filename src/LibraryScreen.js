@@ -8,20 +8,22 @@ import {
 	TouchableOpacity,
 	FlatList,
 	StyleSheet,
-	Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 
 import {
 	COLORS,
 	CARD_W,
+	GRID_GAP,
 	H_PAD,
+	LIBRARY_COLUMNS,
 	LIB_AD_EVERY_ROWS,
-	BANNER_AD_UNIT_ID,
 } from './constants';
 import { Thumb } from './ui';
+import ActionSheet from './ActionSheet';
+import NativeAdCard from './NativeAdCard';
+import { bestThumbnail } from './thumbnails';
 
 export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, onRemove }) {
 	const [filter, setFilter] = useState('ALL');
@@ -37,24 +39,58 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 				: i.type === 'image',
 	);
 
-	// Chunk into pair-rows and inject a banner every few rows.
+	// Chunk into rows of LIBRARY_COLUMNS and inject an ad every few rows.
+	// Three narrower columns mean a row of videos and an ad both fit on screen
+	// at once, rather than the ad only appearing after a scroll.
 	const rows = [];
-	for (let i = 0; i < filtered.length; i += 2)
-		rows.push({ type: 'pair', key: `p${i}`, items: filtered.slice(i, i + 2) });
+	for (let i = 0; i < filtered.length; i += LIBRARY_COLUMNS) {
+		rows.push({
+			type: 'row',
+			key: `r${i}`,
+			items: filtered.slice(i, i + LIBRARY_COLUMNS),
+		});
+	}
+
 	const data = [];
 	rows.forEach((r, idx) => {
 		data.push(r);
-		if ((idx + 1) % LIB_AD_EVERY_ROWS === 0 && idx !== rows.length - 1)
+		// Never trailing: an ad after the last row reads as content the user has
+		// to scroll past to confirm they have reached the end.
+		if ((idx + 1) % LIB_AD_EVERY_ROWS === 0 && idx !== rows.length - 1) {
 			data.push({ type: 'ad', key: `ad${idx}` });
+		}
 	});
 
-	const longPress = (item) =>
-		Alert.alert(item.title || 'Item', 'Choose an action', [
-			{ text: 'Play', onPress: () => onOpen(item) },
-			{ text: 'Share', onPress: () => onShare(item.uri) },
-			{ text: 'Remove', style: 'destructive', onPress: () => onRemove(item) },
-			{ text: 'Cancel', style: 'cancel' },
-		]);
+	// A sheet rather than Alert.alert: Android renders at most three buttons, so
+	// the four-option alert was silently dropping Cancel and leaving no way out.
+	const [sheetItem, setSheetItem] = useState(null);
+	const longPress = (item) => setSheetItem(item);
+
+	const sheetActions = sheetItem
+		? [
+				{
+					key: 'play',
+					label: sheetItem.type === 'image' ? 'View' : 'Play',
+					icon: sheetItem.type === 'image' ? 'image' : 'play-arrow',
+					disabled: sheetItem.available === false,
+					onPress: () => onOpen(sheetItem),
+				},
+				{
+					key: 'share',
+					label: 'Share',
+					icon: 'share',
+					disabled: sheetItem.available === false,
+					onPress: () => onShare(sheetItem.localPath || sheetItem.uri),
+				},
+				{
+					key: 'remove',
+					label: 'Remove from library',
+					icon: 'delete-outline',
+					destructive: true,
+					onPress: () => onRemove(sheetItem),
+				},
+			]
+		: [];
 
 	const Card = (item) => (
 		<TouchableOpacity
@@ -63,23 +99,36 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 			activeOpacity={0.9}
 			onPress={() => onOpen(item)}
 			onLongPress={() => longPress(item)}>
-			<View style={styles.thumbWrap}>
+			<View style={[styles.thumbWrap, item.available === false && styles.gone]}>
+				{/*
+				  Prefer the still extracted from the downloaded file. The scraped
+				  remote url is signed and expires, which is why tiles went blank
+				  after a few days — and TikTok often exposes none at all.
+				*/}
 				<Thumb
-					uri={item.thumbnail || item.uri}
+					uri={bestThumbnail(item) || item.uri}
 					style={styles.thumb}
 					icon={item.type === 'image' ? 'image' : 'movie'}
+					iconSize={22}
 				/>
 				<LinearGradient
 					colors={['transparent', 'rgba(0,0,0,0.8)']}
 					style={styles.overlay}
 				/>
-				<View style={styles.play}>
-					<MaterialIcons
-						name={item.type === 'image' ? 'image' : 'play-arrow'}
-						size={22}
-						color='#fff'
-					/>
-				</View>
+				{item.available === false ? (
+					// Say the file is gone rather than opening a player on black.
+					<View style={styles.play}>
+						<MaterialIcons name='error-outline' size={18} color={COLORS.danger} />
+					</View>
+				) : (
+					<View style={styles.play}>
+						<MaterialIcons
+							name={item.type === 'image' ? 'image' : 'play-arrow'}
+							size={18}
+							color='#fff'
+						/>
+					</View>
+				)}
 				{!!item.size && (
 					<View style={styles.sizeChip}>
 						<Text style={styles.sizeText}>{item.size}</Text>
@@ -89,7 +138,9 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 			<Text style={styles.cardTitle} numberOfLines={1}>
 				{item.title}
 			</Text>
-			<Text style={styles.cardDate}>{item.date}</Text>
+			<Text style={styles.cardDate} numberOfLines={1}>
+				{item.available === false ? 'File missing' : item.date}
+			</Text>
 		</TouchableOpacity>
 	);
 
@@ -115,20 +166,18 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 
 	const renderRow = ({ item: row }) => {
 		if (row.type === 'ad') {
-			return (
-				<View style={styles.inFeedAd}>
-					<BannerAd
-						unitId={BANNER_AD_UNIT_ID}
-						size={BannerAdSize.MEDIUM_RECTANGLE}
-						requestOptions={{ requestNonPersonalizedAdsOnly: true }}
-					/>
-				</View>
-			);
+			// A native card rather than a 250dp-tall medium rectangle. It reads as
+			// part of the list instead of a block dropped into it, and at three
+			// columns a row of videos and the ad now share the screen.
+			return <NativeAdCard />;
 		}
 		return (
 			<View style={styles.row}>
 				{row.items.map(Card)}
-				{row.items.length === 1 && <View style={{ width: CARD_W }} />}
+				{/* Pad a short final row so the tiles stay left-aligned. */}
+				{Array.from({ length: LIBRARY_COLUMNS - row.items.length }).map((_, i) => (
+					<View key={`pad${i}`} style={{ width: CARD_W }} />
+				))}
 			</View>
 		);
 	};
@@ -172,6 +221,18 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 					}
 				/>
 			)}
+
+			<ActionSheet
+				visible={!!sheetItem}
+				title={sheetItem?.title}
+				subtitle={
+					sheetItem?.available === false
+						? 'This file is no longer on the device'
+						: [sheetItem?.size, sheetItem?.date].filter(Boolean).join(' · ')
+				}
+				actions={sheetActions}
+				onClose={() => setSheetItem(null)}
+			/>
 		</View>
 	);
 }
@@ -220,12 +281,12 @@ const styles = StyleSheet.create({
 	chipText: { color: COLORS.textDim, fontSize: 12, fontWeight: '700' },
 	chipTextOn: { color: '#fff' },
 
-	row: { flexDirection: 'row', justifyContent: 'space-between' },
-	card: { width: CARD_W, marginBottom: 18 },
+	row: { flexDirection: 'row', gap: GRID_GAP },
+	card: { width: CARD_W, marginBottom: 14 },
 	thumbWrap: {
 		width: CARD_W,
-		height: CARD_W * 1.25,
-		borderRadius: 18,
+		height: CARD_W * 1.4,
+		borderRadius: 14,
 		overflow: 'hidden',
 		backgroundColor: COLORS.surface,
 		borderWidth: 1,
@@ -235,38 +296,29 @@ const styles = StyleSheet.create({
 	overlay: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' },
 	play: {
 		position: 'absolute',
-		top: 10,
-		left: 10,
-		width: 34,
-		height: 34,
-		borderRadius: 17,
+		top: 6,
+		left: 6,
+		width: 26,
+		height: 26,
+		borderRadius: 13,
 		backgroundColor: 'rgba(0,0,0,0.45)',
 		justifyContent: 'center',
 		alignItems: 'center',
 	},
 	sizeChip: {
 		position: 'absolute',
-		bottom: 10,
-		right: 10,
-		paddingHorizontal: 8,
+		bottom: 6,
+		right: 6,
+		paddingHorizontal: 6,
 		paddingVertical: 3,
 		borderRadius: 8,
 		backgroundColor: 'rgba(0,0,0,0.6)',
 	},
-	sizeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-	cardTitle: { color: COLORS.textMain, fontSize: 13, fontWeight: '700', marginTop: 8 },
-	cardDate: { color: COLORS.textDim, fontSize: 11, marginTop: 2 },
+	sizeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+	cardTitle: { color: COLORS.textMain, fontSize: 11, fontWeight: '700', marginTop: 6 },
+	cardDate: { color: COLORS.textDim, fontSize: 10, marginTop: 1 },
 
-	inFeedAd: {
-		alignItems: 'center',
-		justifyContent: 'center',
-		marginBottom: 18,
-		paddingVertical: 8,
-		backgroundColor: COLORS.surface,
-		borderRadius: 16,
-		borderWidth: 1,
-		borderColor: COLORS.border,
-	},
+	gone: { opacity: 0.4 },
 	hint: {
 		color: COLORS.textDim,
 		fontSize: 12,

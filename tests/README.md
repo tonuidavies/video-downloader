@@ -36,7 +36,7 @@ Four download paths exist; three are off. Flags live in `src/constants.js`:
 | Flag | State | Why |
 | --- | --- | --- |
 | `ENABLE_PARALLEL_ENGINE` | off | Fast, but ran the Java heap near Android's 256 MB cap alongside a live WebView. |
-| `ENABLE_SEGMENT_STREAMS` | off | HLS/DASH assembly; untested against real platform manifests. |
+| `ENABLE_SEGMENT_STREAMS` | off | HLS/DASH assembly; unproven against real platform manifests. Switching it on broke Threads. Manifest platforms (FB, X, Pinterest, Threads) rely on the backend. |
 | `ENABLE_WEBVIEW_BRIDGE` | off | Superseded — CORS blocks a cross-origin `fetch` to a media CDN. |
 
 Their tests still run, so parked code can't rot silently.
