@@ -212,9 +212,20 @@ export default function LibraryScreen({ items, onOpenSettings, onOpen, onShare, 
 					showsVerticalScrollIndicator={false}
 					contentContainerStyle={{ paddingBottom: 24 }}
 					ListFooterComponent={
-						<Text style={styles.hint}>
-							Long-press an item to play, share, or remove it.
-						</Text>
+						<View>
+							{/*
+							  The interleaved ads sit BETWEEN rows and are skipped after
+							  the last one. At three columns that means six or fewer
+							  videos make two rows, whose only eligible position IS the
+							  final row — so nothing showed at all until the seventh
+							  video. A rule written for a long list, on a screen that is
+							  usually short.
+							*/}
+							<NativeAdCard />
+							<Text style={styles.hint}>
+								Long-press an item to play, share, or remove it.
+							</Text>
+						</View>
 					}
 					ListEmptyComponent={
 						<Text style={styles.hint}>Nothing in this filter yet.</Text>

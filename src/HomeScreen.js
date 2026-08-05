@@ -23,6 +23,7 @@ import {
 	Keyboard,
 	AppState,
 	Animated,
+	Alert,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
@@ -51,12 +52,14 @@ import {
 	INJECTED_JS,
 	MOBILE_UA,
 	parseCaptureMessage,
+	parseDiagMessage,
 	mediaFromCapture,
 	isBackendSignal,
 	cdnHeaders,
 	ARM_THRESHOLD,
 } from './capture';
 import { probeRemote } from './downloader';
+import { tweetIdFrom, resolveTweetVideo } from './twitter';
 import { withNativeCookies } from './cookies';
 import { parseBridgeMessage } from './webviewBridge';
 import {
@@ -166,6 +169,10 @@ export default function HomeScreen({
 	// True once this page has told us it runs an MSE/HLS player, which changes
 	// what a "nothing found yet" message should say.
 	const sawSignalRef = useRef(false);
+	// Last few capture messages, newest first, and the latest heartbeat. The
+	// heartbeat's ABSENCE is itself a finding: it means the script never ran.
+	const seenRef = useRef([]);
+	const diagRef = useRef(null);
 	const slideAnim = useRef(new Animated.Value(SHEET_HIDDEN_Y)).current;
 	// Mirrors showSheet for the onLayout handler, which must not re-run the
 	// animation just to read current state.
@@ -375,8 +382,34 @@ export default function HomeScreen({
 			return;
 		}
 
+		// Heartbeat: not a candidate, just what the page looks like.
+		const d = parseDiagMessage(raw);
+		if (d) {
+			diagRef.current = d;
+			return;
+		}
+
 		const cand = parseCaptureMessage(raw);
-		if (!cand) return;
+
+		// Record BEFORE the null check, so the readout shows what the page
+		// OFFERED, not just what survived. Recording only parsed candidates
+		// makes "nothing captured" cover two opposite problems: the page sent
+		// nothing, and the page sent plenty that we threw away.
+		if (!cand) {
+			let kind = '?';
+			try {
+				kind = JSON.parse(raw)?.kind || '?';
+			} catch (e) {}
+			seenRef.current = [
+				{ kind, rank: 0, rejected: true, url: null },
+				...seenRef.current,
+			].slice(0, 12);
+			return;
+		}
+		seenRef.current = [
+			{ kind: cand.kind, rank: cand.rank, signal: !!cand.signal, url: cand.url },
+			...seenRef.current,
+		].slice(0, 12);
 
 		const pageUrl = pageUrlRef.current;
 		if (!pageUrl) return;
@@ -416,6 +449,66 @@ export default function HomeScreen({
 		}
 	}, []);
 
+	const autoRescanTimers = useRef([]);
+	const clearAutoRescans = useCallback(() => {
+		autoRescanTimers.current.forEach(clearTimeout);
+		autoRescanTimers.current = [];
+	}, []);
+
+	/**
+	 * X / Twitter: ask the embed API instead of watching the wire.
+	 *
+	 * An X status page only ever exposes separate video and audio renditions,
+	 * which download successfully and produce a silent or empty file. The
+	 * combined mp4 lives in an API response, so this asks for it directly
+	 * rather than hoping to catch it in flight. See twitter.js.
+	 */
+	const tryTwitter = useCallback(async (url) => {
+		const id = tweetIdFrom(url);
+		if (!id) return;
+		const best = await resolveTweetVideo(url);
+		if (!best?.url) return;
+		// The page may have armed something in the meantime — but only a
+		// backend result outranks this, because this IS the combined file.
+		if (mediaRef.current && mediaRef.current._source === 'backend') return;
+		if (pageUrlRef.current !== url) return; // navigated away
+
+		if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+		if (!showSheetRef.current) setAck(false);
+		setMedia(
+			mediaFromCapture(
+				{
+					kind: 'json',
+					rank: 5,
+					url: best.url,
+					width: best.width,
+					height: best.height,
+					title: 'Video',
+				},
+				url,
+			),
+		);
+	}, []);
+
+	const scheduleAutoRescans = useCallback(() => {
+		clearAutoRescans();
+		autoRescanTimers.current = [1500, 4000, 8000].map((ms) =>
+			setTimeout(() => {
+				// Nothing to look for any more.
+				if (mediaRef.current) return;
+				injectRescan();
+			}, ms),
+		);
+	}, [clearAutoRescans, injectRescan]);
+
+	/** Fire one rescan into the page. Silent; the caller decides what to say. */
+	const injectRescan = useCallback(() => {
+		const web = webRef.current;
+		if (!web) return false;
+		web.injectJavaScript('window.__vdRescan && window.__vdRescan(); true;');
+		return true;
+	}, []);
+
 	// ---- navigation --------------------------------------------------------
 	const resetForNewPage = useCallback((url) => {
 		pageUrlRef.current = url;
@@ -423,13 +516,17 @@ export default function HomeScreen({
 		bestRef.current = { key: url, rank: 0 };
 		sawSignalRef.current = false;
 		rescansRef.current = 0;
+		seenRef.current = [];
+		diagRef.current = null;
+		// Pending rescans belong to the page we just left.
+		clearAutoRescans();
 		probeSeqRef.current += 1;
 		if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
 		setMedia(null);
 		setProbe(null);
 		setShowSheet(false);
 		setAck(false);
-	}, []);
+	}, [clearAutoRescans]);
 
 	const armFallbackTimer = useCallback((url) => {
 		if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
@@ -452,15 +549,60 @@ export default function HomeScreen({
 	 * on Facebook and X the progressive url only appears once the player has
 	 * asked for it.
 	 */
+
+	/**
+	 * Rescan on a schedule after a page loads, until something arms.
+	 *
+	 * Facebook only gave up its video when the refresh button was pressed —
+	 * meaning the progressive url WAS on the page, just not at the moment the
+	 * script last looked. These pages hydrate in stages and the player fetches
+	 * its media well after load, so a single pass at load time is a race the
+	 * app loses on the slower ones.
+	 *
+	 * Making the user press refresh to win that race is not a fix; it is the
+	 * app asking the user to do its retry for it. So the retries happen here,
+	 * spaced to cover a slow hydrate, and they stop the moment anything arms.
+	 */
+
+	/**
+	 * Close the sheet and go looking again.
+	 *
+	 * Dismissing used to only hide the sheet, leaving the captured video armed
+	 * for the page. On a feed that is wrong: scrolling to the next video posts
+	 * candidates at the SAME rank as the one already held, and an equal rank
+	 * does not replace — so the button stayed pointed at the first video and
+	 * nothing ever refreshed. Closing the sheet is the clearest possible signal
+	 * that the user is done with that one.
+	 */
+	const dismissSheet = useCallback(() => {
+		setShowSheet(false);
+		setMedia(null);
+		setProbe(null);
+		setAck(false);
+		mediaRef.current = null;
+		bestRef.current = { key: pageUrlRef.current, rank: 0 };
+		// Start looking for the next one straight away.
+		scheduleAutoRescans();
+		injectRescan();
+	}, [scheduleAutoRescans, injectRescan]);
+
 	const rescanPage = useCallback(() => {
-		const web = webRef.current;
-		if (!web) return toast('Open a link first.');
+		if (!injectRescan()) return toast('Open a link first.');
 
 		rescansRef.current += 1;
-		web.injectJavaScript('window.__vdRescan && window.__vdRescan(); true;');
 		toast('Scanning this page…');
+		// A manual tap on an X status should also retry the embed API — that is
+		// the only place its combined file exists.
+		tryTwitter(pageUrlRef.current);
 
-		// Give the page a moment, then say something true about what happened.
+		// Two passes before reporting anything. A single pass reports failure
+		// while the page is still mid-hydrate, which is how "no video found"
+		// ends up on a page that has one.
+		setTimeout(() => {
+			if (mediaRef.current) return;
+			injectRescan();
+		}, 1200);
+
 		setTimeout(() => {
 			if (mediaRef.current) return;
 			toast(
@@ -468,8 +610,8 @@ export default function HomeScreen({
 					? 'Play the video for a second, then tap again.'
 					: 'No video found on this page yet.',
 			);
-		}, 1400);
-	}, []);
+		}, 2600);
+	}, [injectRescan, tryTwitter]);
 
 	const openBrowser = useCallback(
 		(raw) => {
@@ -760,6 +902,11 @@ export default function HomeScreen({
 					if (u && u !== lastExtractedUrl.current && looksLikeSupportedLink(u)) {
 						armFallbackTimer(u);
 					}
+					// Look again as the page hydrates, rather than making the user
+					// press refresh to do it.
+					scheduleAutoRescans();
+					// X never puts a combined file on the wire; ask for it.
+					tryTwitter(u);
 				}}
 				// Don't let the WebView keep a disk cache of video data around.
 				cacheEnabled={false}
@@ -783,6 +930,50 @@ export default function HomeScreen({
 					if (media) return setShowSheet(true);
 					if (fetching) return toast('Scanning this page…');
 					rescanPage();
+				}}
+				// Long-press: what did this page actually give us?
+				//
+				// "Doesn't work" covers several different failures that need
+				// opposite fixes, and guessing between them has cost more than one
+				// rebuild. This says which one it is.
+				onLongPress={() => {
+					Haptics.selectionAsync().catch(() => {});
+					const seen = seenRef.current;
+					const d = diagRef.current;
+
+					let verdict;
+					if (!d) {
+						verdict =
+							'SCRIPT DID NOT RUN.\nNo heartbeat from this page — the injection was blocked, usually by a strict Content-Security-Policy. Capture cannot work here.';
+					} else if (d.login) {
+						verdict = `LOGIN WALL.\n${d.host} is showing a sign-in page, not the post. There is no video on it to capture.`;
+					} else if (d.videos === 0 && !d.og) {
+						verdict = `NO VIDEO ON THE PAGE.\n${d.host} rendered no <video> element and no og:video.`;
+					} else if (d.blobSrc && !seen.length) {
+						verdict =
+							'MSE PLAYER, NOTHING ON THE WIRE YET.\nPress play for a second, then long-press again.';
+					} else if (!seen.length) {
+						verdict = `PAGE LOOKS RIGHT, CAPTURED NOTHING.\n${d.videos} video element(s), og:video ${d.og ? 'present' : 'absent'}.`;
+					} else {
+						verdict = `${seen.length} candidate(s) captured.`;
+					}
+
+					const detail = d
+						? `\n\nPage: ${d.host} · ${d.videos} video(s) · og:video ${d.og ? 'yes' : 'no'} · blob src ${d.blobSrc ? 'yes' : 'no'} · seen at ${d.when}`
+						: '';
+
+					const list = seen.length
+						? `\n\n${seen
+								.map(
+									(s, i) =>
+										`${i + 1}. ${s.kind}${s.signal ? ' (signal)' : ''}${s.rejected ? ' — REJECTED' : ''}\n   ${String(s.url || '—').slice(0, 80)}`,
+								)
+								.join('\n')}`
+						: '';
+
+					Alert.alert('Capture diagnostics', verdict + detail + list, [
+						{ text: 'Close' },
+					]);
 				}}>
 				<LinearGradient
 					colors={
@@ -846,7 +1037,7 @@ export default function HomeScreen({
 								</Text>
 							</View>
 							<TouchableOpacity
-								onPress={() => setShowSheet(false)}
+							onPress={dismissSheet}
 								style={styles.closeSheet}>
 								<MaterialIcons
 									name='keyboard-arrow-down'

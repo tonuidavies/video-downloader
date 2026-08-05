@@ -271,6 +271,29 @@ export const INJECTED_JS = `
     } catch(e){ return null; }
   }
 
+  // ---- heartbeat ----------------------------------------------------------
+  // Reports that this script is alive and what it can see. Without it,
+  // "nothing captured" is ambiguous: a page behind a login wall, a page whose
+  // CSP blocked the injection, and a page that simply has not played yet all
+  // look identical from the app side — and they need different fixes.
+  function diag(when){
+    try {
+      var vids = document.getElementsByTagName('video');
+      var pw = document.querySelector('input[type="password"]');
+      send({
+        t: 'diag',
+        when: when,
+        host: location.hostname,
+        videos: vids ? vids.length : 0,
+        // A blob src means MSE: the real urls exist only on the wire.
+        blobSrc: !!(vids && vids[0] && String(vids[0].src||'').indexOf('blob:') === 0),
+        login: !!pw || /log ?in|sign ?up/i.test(String(document.title||'')),
+        og: !!meta('og:video'),
+        title: String(document.title||'').slice(0, 80)
+      });
+    } catch(e){}
+  }
+
   function pageInfo(){
     var o = {};
     var t = meta('og:title') || document.title;
@@ -490,6 +513,8 @@ export const INJECTED_JS = `
   };
 
   // ---- scheduling ----------------------------------------------------------
+  diag('load');
+  try { setTimeout(function(){ diag('3s'); }, 3000); } catch(e){}
   scanDom();
 
   try {
@@ -525,6 +550,30 @@ true;
  * usable. Signals (`mse`/`hls` with no url) come back with `signal: true` so the
  * caller can jump straight to the backend instead of waiting out a timer.
  */
+/**
+ * Heartbeat from the injected script, or null.
+ *
+ * Never a download candidate — it only describes what the page looked like.
+ */
+export function parseDiagMessage(raw) {
+	let msg;
+	try {
+		msg = JSON.parse(raw);
+	} catch (e) {
+		return null;
+	}
+	if (!msg || msg.t !== 'diag') return null;
+	return {
+		when: msg.when || '?',
+		host: msg.host || '',
+		videos: Number(msg.videos) || 0,
+		blobSrc: !!msg.blobSrc,
+		login: !!msg.login,
+		og: !!msg.og,
+		title: msg.title || '',
+	};
+}
+
 export function parseCaptureMessage(raw) {
 	let msg;
 	try {

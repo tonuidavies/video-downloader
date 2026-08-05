@@ -219,6 +219,75 @@ describe('backend usage stays a fallback', () => {
 		);
 	});
 
+	test('closing the sheet frees the capture for the next video', () => {
+		// Dismissing used to only hide the sheet. On a feed that leaves the
+		// button pointed at the video you just declined: the next one posts
+		// candidates at the SAME rank, and an equal rank does not replace.
+		const home = read('src/HomeScreen.js');
+		const fn = home.slice(
+			home.indexOf('const dismissSheet = useCallback'),
+			home.indexOf('}, [scheduleAutoRescans, injectRescan]);'),
+		);
+		assert.ok(fn.length > 0, 'dismissSheet must exist');
+		assert.match(fn, /setMedia\(null\)/);
+		assert.match(fn, /bestRef\.current = \{ key: pageUrlRef\.current, rank: 0 \}/);
+		assert.match(fn, /injectRescan\(\)/);
+		// And the close button must actually use it.
+		assert.match(home, /onPress=\{dismissSheet\}/);
+	});
+
+	test('X is resolved through its own endpoint, not the wire', () => {
+		const home = read('src/HomeScreen.js');
+		assert.match(home, /resolveTweetVideo/);
+		assert.match(home, /tryTwitter\(u\)/);
+		// On the manual tap too — that is when the user is asking for it.
+		assert.match(home, /tryTwitter\(pageUrlRef\.current\)/);
+	});
+
+	test('the readout records what was rejected, not just what survived', () => {
+		// Recording only parsed candidates makes "nothing captured" cover two
+		// opposite problems: the page sent nothing, and the page sent plenty
+		// that we discarded. Those need opposite fixes.
+		const home = read('src/HomeScreen.js');
+		assert.match(home, /rejected: true/);
+		const handler = home.slice(
+			home.indexOf('const cand = parseCaptureMessage(raw);'),
+			home.indexOf('const pageUrl = pageUrlRef.current;'),
+		);
+		assert.ok(handler.length > 0);
+		assert.match(handler, /if \(!cand\) \{/);
+		assert.match(handler, /seenRef\.current = \[/);
+	});
+
+	test('the app retries the scan itself, on a schedule', () => {
+		// Facebook only gave up its video when the refresh button was pressed —
+		// so the url WAS on the page, just not when the script last looked.
+		// Requiring a tap to win that race is the app asking the user to do its
+		// retry for it.
+		const home = read('src/HomeScreen.js');
+		assert.match(home, /\[1500, 4000, 8000\]\.map/);
+		assert.match(home, /scheduleAutoRescans\(\)/);
+		// They must stop once something is armed, and not outlive the page.
+		assert.match(home, /if \(mediaRef\.current\) return;/);
+		assert.match(home, /clearAutoRescans\(\)/);
+	});
+
+	test('a manual rescan looks twice before reporting failure', () => {
+		// One pass reports "no video found" while the page is still hydrating,
+		// which is how that message lands on a page that has one.
+		const home = read('src/HomeScreen.js');
+		const fn = home.slice(
+			home.indexOf('const rescanPage = useCallback'),
+			home.indexOf('}, [injectRescan]);'),
+		);
+		assert.ok(fn.length > 0, 'rescanPage must exist');
+		assert.equal(
+			(fn.match(/injectRescan\(\)/g) || []).length,
+			2,
+			'two passes: one immediate, one after a beat',
+		);
+	});
+
 	test('a rescan re-reads the page itself', () => {
 		const home = read('src/HomeScreen.js');
 		assert.match(home, /window\.__vdRescan && window\.__vdRescan\(\)/);

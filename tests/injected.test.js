@@ -40,11 +40,26 @@ const IG_PAYLOAD = JSON.stringify({
 	],
 }).replace(/\\\\/g, '\\');
 
+/**
+ * Media candidates only.
+ *
+ * The script also posts a `diag` heartbeat describing the page. It shares the
+ * channel but is never a download candidate, so it is filtered here rather
+ * than leaving every assertion below to remember it exists.
+ */
 function runInjected(pageOpts) {
 	const { sandbox, posted } = createPage(pageOpts);
 	vm.createContext(sandbox);
 	vm.runInContext(cap.INJECTED_JS, sandbox);
-	return posted;
+	return posted.filter((p) => p.t !== 'diag');
+}
+
+/** The heartbeat messages, for the tests that are about the heartbeat. */
+function runInjectedDiag(pageOpts) {
+	const { sandbox, posted } = createPage(pageOpts);
+	vm.createContext(sandbox);
+	vm.runInContext(cap.INJECTED_JS, sandbox);
+	return posted.filter((p) => p.t === 'diag');
 }
 
 describe('INJECTED_JS source', () => {
@@ -278,6 +293,35 @@ describe('the combined file for Facebook and X', () => {
 			JSON.stringify({ t: 'media', kind: 'net', url: 'https://cdn/x.mp4' }),
 		);
 		assert.ok(json.rank > wire.rank);
+	});
+});
+
+describe('the diagnostic heartbeat', () => {
+	// Without it, "nothing captured" is ambiguous: a login wall, a blocked
+	// injection and a page that has not played yet look identical from the app
+	// side, and they need different fixes. So it must survive on a page with no
+	// media at all — that is precisely the case it exists to explain.
+	test('reports on a page with nothing on it', () => {
+		const diag = runInjectedDiag({
+			href: 'https://example.com/article',
+			meta: { 'og:title': 'An article' },
+		});
+		assert.ok(diag.length >= 1, 'a heartbeat must be posted');
+		assert.equal(diag[0].videos, 0);
+		assert.equal(diag[0].og, false);
+	});
+
+	test('parses into the shape the readout expects', () => {
+		const [raw] = runInjectedDiag({ href: 'https://example.com/a' });
+		const d = cap.parseDiagMessage(JSON.stringify(raw));
+		assert.ok(d, 'a diag message must parse');
+		assert.equal(typeof d.login, 'boolean');
+		assert.equal(typeof d.videos, 'number');
+	});
+
+	test('is never mistaken for a download candidate', () => {
+		const [raw] = runInjectedDiag({ href: 'https://example.com/a' });
+		assert.equal(cap.parseCaptureMessage(JSON.stringify(raw)), null);
 	});
 });
 

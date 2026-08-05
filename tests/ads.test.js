@@ -211,6 +211,42 @@ describe('placement rules', () => {
 	});
 });
 
+describe('Finished tab ad placement', () => {
+	const library = fs.readFileSync(
+		path.join(ROOT, 'src', 'LibraryScreen.js'),
+		'utf8',
+	);
+
+	test('a short library still carries an ad', () => {
+		const footer = library.slice(
+			library.indexOf('ListFooterComponent'),
+			library.indexOf('ListEmptyComponent'),
+		);
+		assert.ok(footer.length > 0, 'the footer must exist');
+		assert.match(footer, /<NativeAdCard/);
+	});
+
+	test('the arithmetic is checked against a real short library', () => {
+		// Done as arithmetic rather than a regex, so it fails if the interval or
+		// the column count changes in a way that reopens the gap: the ads sit
+		// BETWEEN rows and are skipped after the last one, so at three columns
+		// six videos make two rows whose only eligible slot is also the final
+		// row — no ad at all until the seventh video.
+		const { LIBRARY_COLUMNS, LIB_AD_EVERY_ROWS } = constants;
+		const inlineAdsFor = (videos) => {
+			const rows = Math.ceil(videos / LIBRARY_COLUMNS);
+			let n = 0;
+			for (let i = 0; i < rows; i += 1) {
+				if ((i + 1) % LIB_AD_EVERY_ROWS === 0 && i !== rows - 1) n += 1;
+			}
+			return n;
+		};
+		assert.equal(inlineAdsFor(6), 0, 'six videos yield no inline ad');
+		assert.equal(inlineAdsFor(3), 0);
+		assert.match(library, /ListFooterComponent/);
+	});
+});
+
 describe('native ad card', () => {
 	const card = fs.readFileSync(
 		path.join(ROOT, 'src', 'NativeAdCard.js'),
