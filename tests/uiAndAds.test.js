@@ -135,51 +135,55 @@ describe('privacy options entry point', () => {
 	});
 });
 
-describe('App Tracking Transparency', () => {
-	test('iOS asks for ATT, not just UMP consent', () => {
-		// Without ATT the system withholds the advertising identifier and iOS
-		// ads stay untargeted no matter what the consent form returned.
+describe('App Tracking Transparency is absent, deliberately', () => {
+	/*
+		These tests assert a REMOVAL, which is unusual, so here is why.
+
+		ATT only works when three separate things agree: the usage string in
+		Info.plist, a real call to requestTrackingPermissionsAsync, and the
+		"Data Used to Track You" labels in App Store Connect. Any mismatch is a
+		rejection, and the sibling app in this account lost four submissions to
+		precisely that - twice under 2.1 for a prompt that never appeared, once
+		under 5.1.2(i) for labels nothing could authorise, and once under 2.1(a)
+		for a launch crash when the plist key went but the call stayed.
+
+		This app does not track. Reintroducing any single piece of ATT without
+		the other two is how that history repeats, so each piece is guarded.
+	*/
+
+	test('no ATT call survives in the consent module', () => {
 		const src = code(read('consent.js'));
-		assert.match(src, /requestTrackingPermissionsAsync/);
+		assert.doesNotMatch(src, /requestTrackingPermissionsAsync/,
+			'an ATT call without the Info.plist key is an NSInvalidArgumentException at launch');
+		assert.doesNotMatch(src, /requestTracking\s*\(/,
+			'the ATT helper is gone; a caller means someone put it back');
 	});
 
-	test('ATT is requested after UMP resolves, before the SDK starts', () => {
-		// Two permission prompts racing each other is a poor first impression,
-		// and the identifier must be settled before the first ad request.
-		const src = code(read('consent.js'));
-		const umpAt = src.indexOf('getConsentInfo');
-		const attAt = src.indexOf('await requestTracking()');
-		const initAt = src.indexOf('mobileAds().initialize');
-		assert.ok(umpAt < attAt, 'UMP must resolve first');
-		assert.ok(attAt < initAt, 'ATT must precede initialize()');
+	test('the tracking module is not a dependency', () => {
+		const pkg = JSON.parse(
+			fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'),
+		);
+		assert.ok(!pkg.dependencies['expo-tracking-transparency'],
+			'installing it links the ATT framework, which Apple checks for even when unused');
 	});
 
-	test('a declined ATT prompt forces non-personalised', () => {
-		const src = code(read('consent.js'));
-		assert.match(src, /if \(!tracking\) personalized = false;/);
-	});
-
-	test('degrades safely when the module is absent', async () => {
-		const c = loadSrc('consent.js', { fresh: true });
-		c.__setTracking(null);
-		assert.equal(c.hasTrackingModule(), false);
-		// Android is unaffected either way, so this must not throw.
-		assert.equal(typeof (await c.requestTracking()), 'boolean');
-	});
-
-	test('the usage string is declared for the App Store', () => {
-		// iOS rejects the request outright without NSUserTrackingUsageDescription.
+	test('no usage string is emitted into Info.plist', () => {
 		const appJson = JSON.parse(
 			fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'),
 		);
-		const plugin = appJson.expo.plugins.find(
-			(p) => Array.isArray(p) && p[0] === 'expo-tracking-transparency',
+		const plugin = (appJson.expo.plugins || []).find(
+			(p) => (Array.isArray(p) ? p[0] : p) === 'expo-tracking-transparency',
 		);
-		assert.ok(plugin, 'the tracking plugin must be configured');
-		assert.ok(
-			plugin[1].userTrackingPermission.length > 20,
-			'Apple rejects a vague or empty purpose string',
-		);
+		assert.ok(!plugin,
+			'the plugin writes NSUserTrackingUsageDescription; with no prompt to match it, that is the 2.1 rejection');
+		assert.doesNotMatch(JSON.stringify(appJson), /userTrackingPermission/);
+	});
+
+	test('UMP consent is untouched by the removal', () => {
+		// ATT governs the identifier; UMP governs consent. Only the first went.
+		const src = code(read('consent.js'));
+		assert.match(src, /AdsConsent/);
+		assert.match(src, /requestNonPersonalizedAdsOnly/);
 	});
 });
 

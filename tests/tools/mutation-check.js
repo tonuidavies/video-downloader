@@ -327,11 +327,11 @@ const MUTATIONS = [
 		tests: 'tests/uiAndAds.test.js',
 	},
 	{
-		name: 'ATT is skipped on iOS',
-		why: 'the system withholds the ad identifier, so iOS ads stay untargeted regardless of consent',
+		name: 'ATT is put back into the consent flow',
+		why: 'an ATT call with no Info.plist key is an NSInvalidArgumentException at launch, and with one it is a 2.1 rejection unless a prompt actually appears',
 		file: src('consent.js'),
-		find: '\t\t\tconst tracking = await requestTracking();\n\t\t\tif (!tracking) personalized = false;',
-		replace: '',
+		find: '\t\t// NO App Tracking Transparency, deliberately. See the header note.',
+		replace: '\t\tconst { status } = await Tracking.requestTrackingPermissionsAsync();',
 		tests: 'tests/uiAndAds.test.js',
 	},
 	{

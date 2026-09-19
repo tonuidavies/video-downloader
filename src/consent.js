@@ -15,6 +15,34 @@
 // The failure mode is deliberately conservative: any error, and we fall back to
 // non-personalised. Under-monetising is recoverable; serving targeted ads to
 // someone who declined is not.
+//
+// ==========================================
+// NO App Tracking Transparency. On purpose.
+// ==========================================
+// This app does not track users, so it asks for nothing, declares nothing, and
+// links no ATT framework. On iOS that means the advertising identifier stays
+// unavailable and ads are effectively untargeted there regardless of what UMP
+// returned. That is the price, and it is paid knowingly.
+//
+// The alternative costs more than it earns here. ATT only works when three
+// things agree - NSUserTrackingUsageDescription in Info.plist, an actual call
+// to requestTrackingPermissionsAsync, and the "Data Used to Track You" labels
+// in App Store Connect - and any mismatch is a rejection. The sibling app in
+// this account lost four submissions to exactly that:
+//
+//   2.1       twice, for a prompt that never appeared because the call fired
+//             from the first useEffect, before the app was
+//             UIApplicationStateActive, where iOS silently declines to present
+//   5.1.2(i)  labels declaring tracking that no prompt could authorise
+//   2.1(a)    a launch crash, when the plist key was removed but the call was
+//             left behind: NSInvalidArgumentException, and a native ObjC throw
+//             that no JavaScript try/catch can intercept
+//
+// UMP stays. It is a separate mechanism, it governs consent rather than the
+// identifier, and outside the EEA/UK it resolves immediately.
+//
+// If ATT is ever reinstated, gate it on AppState 'active' - not on mount - and
+// update the privacy labels in the same change.
 // ==========================================
 import { Platform } from 'react-native';
 import mobileAds, {
@@ -22,50 +50,6 @@ import mobileAds, {
 	AdsConsentStatus,
 	MaxAdContentRating,
 } from 'react-native-google-mobile-ads';
-
-/**
- * App Tracking Transparency (iOS only).
- *
- * UMP consent alone is not enough on iOS: without ATT permission the system
- * withholds the advertising identifier, and ads stay effectively untargeted no
- * matter what the consent form said. Both are required, in that order.
- *
- * Optional dependency so the bundle builds before it is installed:
- *
- *     npx expo install expo-tracking-transparency
- */
-let Tracking = null;
-try {
-	// eslint-disable-next-line global-require, import/no-unresolved
-	Tracking = require('expo-tracking-transparency');
-} catch (e) {
-	Tracking = null;
-}
-
-/** For tests. */
-export const __setTracking = (m) => {
-	Tracking = m;
-};
-
-export const hasTrackingModule = () => !!Tracking?.requestTrackingPermissionsAsync;
-
-/**
- * Ask for ATT, on iOS, once.
- *
- * Returns false on Android (where it does not apply and the identifier is
- * governed by UMP alone), and on any failure — the caller treats that as
- * "no tracking", which is the safe direction.
- */
-export async function requestTracking() {
-	if (Platform.OS !== 'ios') return true; // not applicable
-	if (!hasTrackingModule()) return false;
-	try {
-		const { status } = await Tracking.requestTrackingPermissionsAsync();
-		return status === 'granted';
-	} catch (e) {
-		return false;
-	}
-}
 
 /** Personalised until proven otherwise? No — the reverse. */
 let personalized = false;
@@ -128,13 +112,7 @@ export async function initialiseAds() {
 			status.status === AdsConsentStatus.OBTAINED ||
 			status.status === AdsConsentStatus.NOT_REQUIRED;
 
-		// iOS needs BOTH. Ask only after UMP has resolved: two permission
-		// prompts racing each other is a poor first impression, and Apple
-		// expects ATT to follow any explanation you show first.
-		if (personalized) {
-			const tracking = await requestTracking();
-			if (!tracking) personalized = false;
-		}
+		// NO App Tracking Transparency, deliberately. See the header note.
 	} catch (e) {
 		// Network failure, misconfigured messaging, anything else: stay on
 		// non-personalised rather than guess.

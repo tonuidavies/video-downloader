@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Video Downloader",
+    "name": "Stash",
     "slug": "video-downloader",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -55,13 +55,7 @@
           "isAccessMediaLocationEnabled": true
         }
       ],
-      "expo-video",
-      [
-        "expo-tracking-transparency",
-        {
-          "userTrackingPermission": "This lets us show ads that are relevant to you. Declining keeps the app fully working — you'll just see less relevant ads."
-        }
-      ]
+      "expo-video"
     ],
     "extra": {
       "eas": {

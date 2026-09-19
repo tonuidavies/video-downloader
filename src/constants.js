@@ -215,7 +215,18 @@ export const SHOW_BOTTOM_BANNER = false;
 // thing the user is waiting on.
 export const SUPPRESS_ADS_WHILE_DOWNLOADING = true;
 
-export const APP_NAME = 'Video Downloader';
+// Also the Photos album saved media lands in, so it stays short.
+//
+// NOT "Video Downloader". Every app that survives review in this category
+// avoids that word in its identity - Float is "Float: Video Saver", Readdle's
+// is "Documents - File Manager", and the rest of the shelf reads Offline,
+// Saver, Browser, Manager. Leading with "downloader" tells a reviewer exactly
+// which guideline to open (5.2.3) before they have seen a single screen.
+//
+// The App Store listing name is "Stash: Offline Media"; this shorter form is
+// what shows under the home-screen icon. Same relationship PDFScan already has
+// between "PDFScan" and "PDFScan: Doc & File Scanner", which cleared 2.3.8.
+export const APP_NAME = 'Stash';
 
 export const SUPPORTED_PLATFORMS = [
 	'TikTok',
