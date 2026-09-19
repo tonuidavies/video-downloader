@@ -23,8 +23,26 @@ const appJson = JSON.parse(
 	fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'),
 );
 
-const PUBLISHER = 'ca-app-pub-5117316644857484';
-const UNIT = new RegExp(`^${PUBLISHER}/\\d{10}$`);
+/*
+	Publishers are per PLATFORM now, not per repo.
+
+	iOS moved to 7661654193288174 - the account that actually holds the
+	"Downloader" AdMob app - while Android stayed on 5117316644857484, because
+	no Android app for this package exists under the new publisher yet.
+
+	So these tests no longer pin one publisher globally. They assert the rule
+	that actually governs whether an ad fills: within a platform, the app id and
+	its unit ids must come from the SAME publisher. Mixing them yields no ads,
+	no error and no log - just empty space - which is the failure this file
+	exists to prevent.
+*/
+const PUBLISHERS = {
+	android: 'ca-app-pub-5117316644857484',
+	ios: 'ca-app-pub-7661654193288174',
+};
+const UNIT = new RegExp(
+	`^(?:${Object.values(PUBLISHERS).join('|')})/\\d{10}$`,
+);
 
 /**
  * Placeholders that have actually shipped in this repo.
@@ -111,13 +129,51 @@ describe('app ids', () => {
 	test('are configured per platform', () => {
 		assert.ok(plugin, 'the ads plugin must be configured');
 		const { androidAppId, iosAppId } = plugin[1];
-		assert.match(androidAppId, new RegExp(`^${PUBLISHER}~\\d{10}$`));
-		assert.match(iosAppId, new RegExp(`^${PUBLISHER}~\\d{10}$`));
+		assert.match(androidAppId, new RegExp(`^${PUBLISHERS.android}~\\d{10}$`));
+		assert.match(iosAppId, new RegExp(`^${PUBLISHERS.ios}~\\d{10}$`));
 		assert.notEqual(
 			androidAppId,
 			iosAppId,
 			'android and ios app ids must differ — they were identical',
 		);
+	});
+
+	test('each platform pairs its app id with units from the same publisher', () => {
+		/*
+			The one rule. An app id from one AdMob account beside units from
+			another produces ads that never fill, silently - no error, no log.
+			It has already happened on a sibling app in this account, on Android,
+			for months.
+		*/
+		const { androidAppId, iosAppId } = plugin[1];
+		const pub = (id) => String(id).replace('ca-app-pub-', '').split(/[~/]/)[0];
+
+		const android = source.slice(
+			source.indexOf('android: {'),
+			source.indexOf('ios: {'),
+		);
+		const ios = source.slice(source.indexOf('ios: {'));
+
+		for (const [platform, appId, block] of [
+			['android', androidAppId, android],
+			['ios', iosAppId, ios],
+		]) {
+			const unitPubs = [
+				...new Set(
+					[...block.matchAll(/ca-app-pub-(\d+)/g)].map((m) => m[1]),
+				),
+			];
+			assert.equal(
+				unitPubs.length,
+				1,
+				`${platform} units span more than one publisher: ${unitPubs.join(', ')}`,
+			);
+			assert.equal(
+				unitPubs[0],
+				pub(appId),
+				`${platform} app id is publisher ${pub(appId)} but its units are ${unitPubs[0]} — these ads will never fill`,
+			);
+		}
 	});
 
 	test('app ids use ~ and unit ids use /', () => {
