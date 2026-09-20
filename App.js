@@ -39,7 +39,7 @@ import { initialiseAds } from './src/consent';
 import { AnchoredBanner, HeaderBanner } from './src/ui';
 import { useInterstitialGate } from './src/ads';
 import { DownloadsProvider, useDownloads } from './src/downloads';
-import { ProProvider } from './src/purchases';
+import { ProProvider, usePaywallAvailable } from './src/purchases';
 import Paywall from './src/Paywall';
 import ConsentGate from './src/ConsentGate';
 import HomeScreen from './src/HomeScreen';
@@ -295,6 +295,7 @@ function Shell({
 					active={tab === TABS.FINISHED}
 					onPress={() => setTab(TABS.FINISHED)}
 				/>
+				<CrownButton onPress={() => setShowPaywall(true)} />
 			</View>
 
 			<Modal
@@ -354,6 +355,35 @@ function Page({ active, children }) {
 			needsOffscreenAlphaCompositing={false}>
 			{children}
 		</View>
+	);
+}
+
+/**
+ * Ad-free upsell in the tab bar.
+ *
+ * Not a tab - it opens the paywall rather than switching pages, so it carries
+ * no active state and never takes the accent colour a selected tab uses. It is
+ * gold instead, which reads as "different kind of thing" at a glance and is
+ * what a crown is for.
+ *
+ * It renders only while there is something to sell. `usePaywallAvailable()` is
+ * false when the dashboard serves no offering AND false once the customer is
+ * entitled, so the row is absent before launch-day monetization is switched on
+ * and disappears the moment someone buys - no "Premium" button that leads to a
+ * paywall telling you you already own it.
+ *
+ * When it is absent the three real tabs simply share the width back out, which
+ * is why it sits inside the same flex row rather than being positioned.
+ */
+function CrownButton({ onPress }) {
+	const available = usePaywallAvailable();
+	if (!available) return null;
+
+	return (
+		<TouchableOpacity style={styles.tab} onPress={onPress}>
+			<MaterialIcons name='workspace-premium' size={26} color={COLORS.gold} />
+			<Text style={[styles.tabLabel, { color: COLORS.gold }]}>Premium</Text>
+		</TouchableOpacity>
 	);
 }
 

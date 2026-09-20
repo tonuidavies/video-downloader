@@ -369,6 +369,10 @@ export const COLORS = {
 	primaryContainer: '#bd00ff',
 	secondary: '#ff24e4',
 	tertiary: '#00dbe9',
+	// Reserved for the ad-free upsell. Deliberately outside the pink/cyan
+	// palette every other control uses: the crown has to read as a different
+	// kind of thing than a tab, not as a selected one.
+	gold: '#ffc94d',
 	success: '#22c55e',
 	danger: '#ff5a76',
 	textMain: '#ffffff',
