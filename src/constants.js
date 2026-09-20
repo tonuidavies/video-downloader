@@ -209,6 +209,21 @@ export const INTERSTITIAL_AD_UNIT_ID = __DEV__
 export const NATIVE_AD_UNIT_ID = __DEV__ ? TestIds.NATIVE : units.native;
 export const REWARDED_AD_UNIT_ID = __DEV__ ? TestIds.REWARDED : units.rewarded;
 
+/*
+	Hide every ad slot.
+
+	App Store screenshots have to show the app, not whoever happens to win the
+	auction while the shutter is open. In a debug build that is a Google test
+	creative - which in this app's case has advertised YouTube - and in a
+	release build it is an unpredictable third party whose branding we have no
+	licence to put in our own listing.
+
+	Debug-only by construction: `__DEV__ &&` means a release build cannot turn
+	this on however the constant is set, so it can never suppress revenue in
+	the shipped app. Flip it to `true`, shoot the set, flip it back.
+*/
+export const SCREENSHOT_MODE = __DEV__ && false;
+
 // ---- pacing --------------------------------------------------------------
 // A downloader is a utility: people arrive with a task and want it done. Ads
 // that interrupt that task cost more in uninstalls than they earn.

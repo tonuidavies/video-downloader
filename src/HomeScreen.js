@@ -36,6 +36,7 @@ import {
 	COLORS,
 	APP_NAME,
 	SUPPORTED_PLATFORMS,
+	SCREENSHOT_MODE,
 	BACKEND_FALLBACK_MS,
 	ENABLE_SEGMENT_STREAMS,
 } from './constants';
@@ -793,6 +794,15 @@ export default function HomeScreen({
 					</TouchableOpacity>
 				)}
 
+				{/*
+					Hidden in SCREENSHOT_MODE. App Store screenshots count as
+					metadata, and every generic saver still on the store keeps
+					platform names out of theirs - naming the sites you pull from
+					is what turns a neutral browser into a 5.2.3 exhibit. The
+					strip stays in the shipped app, where it is a genuine
+					shortcut list rather than a marketing claim.
+				*/}
+				{!SCREENSHOT_MODE && (
 				<View style={styles.platformsCard}>
 					<Text style={styles.sectionLabel}>Works with</Text>
 					<View style={styles.platformRow}>
@@ -803,6 +813,7 @@ export default function HomeScreen({
 						))}
 					</View>
 				</View>
+				)}
 
 				{/*
 				  Below everything the user came here for: the input, the clipboard

@@ -6,7 +6,7 @@ import { View, Image, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
-import { COLORS, BANNER_AD_UNIT_ID } from './constants';
+import { COLORS, BANNER_AD_UNIT_ID, SCREENSHOT_MODE } from './constants';
 import { adRequestOptions } from './consent';
 
 // Thumbnail with graceful fallback (remote thumbs can expire / fail to load).
@@ -71,6 +71,7 @@ export function Logo({ source, size = 88 }) {
  * screen's own header instead.
  */
 export function HeaderBanner() {
+	if (SCREENSHOT_MODE) return null;
 	return (
 		<View style={styles.headerBanner}>
 			<BannerAd
@@ -90,6 +91,7 @@ export function HeaderBanner() {
  * rather than double it. Kept so it can be switched back on in one place.
  */
 export function AnchoredBanner() {
+	if (SCREENSHOT_MODE) return null;
 	return (
 		<View style={styles.bottomBanner}>
 			<BannerAd

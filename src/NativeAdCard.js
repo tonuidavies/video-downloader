@@ -24,7 +24,7 @@ import {
 	NativeMediaView,
 } from 'react-native-google-mobile-ads';
 
-import { COLORS, NATIVE_AD_UNIT_ID } from './constants';
+import { COLORS, NATIVE_AD_UNIT_ID, SCREENSHOT_MODE } from './constants';
 import { adRequestOptions, adsReady } from './consent';
 
 /**
@@ -182,7 +182,7 @@ function LargeCard({ ad }) {
  * @param {'compact'|'large'} [props.variant]
  */
 export default function NativeAdCard({ enabled = true, variant = 'compact' }) {
-	const ad = useNativeAd(enabled);
+	const ad = useNativeAd(enabled && !SCREENSHOT_MODE);
 	if (!ad) return null;
 
 	if (variant === 'large') return <LargeCard ad={ad} />;
