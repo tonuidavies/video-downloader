@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { COLORS, BANNER_AD_UNIT_ID, SCREENSHOT_MODE } from './constants';
 import { adRequestOptions } from './consent';
+import { usePro } from './purchases';
 
 // Thumbnail with graceful fallback (remote thumbs can expire / fail to load).
 export const Thumb = React.memo(function Thumb({
@@ -71,7 +72,8 @@ export function Logo({ source, size = 88 }) {
  * screen's own header instead.
  */
 export function HeaderBanner() {
-	if (SCREENSHOT_MODE) return null;
+	const { isPro } = usePro();
+	if (SCREENSHOT_MODE || isPro) return null;
 	return (
 		<View style={styles.headerBanner}>
 			<BannerAd
@@ -91,7 +93,8 @@ export function HeaderBanner() {
  * rather than double it. Kept so it can be switched back on in one place.
  */
 export function AnchoredBanner() {
-	if (SCREENSHOT_MODE) return null;
+	const { isPro } = usePro();
+	if (SCREENSHOT_MODE || isPro) return null;
 	return (
 		<View style={styles.bottomBanner}>
 			<BannerAd

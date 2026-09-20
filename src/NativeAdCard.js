@@ -26,6 +26,7 @@ import {
 
 import { COLORS, NATIVE_AD_UNIT_ID, SCREENSHOT_MODE } from './constants';
 import { adRequestOptions, adsReady } from './consent';
+import { usePro } from './purchases';
 
 /**
  * Load a single native ad for this slot.
@@ -182,7 +183,11 @@ function LargeCard({ ad }) {
  * @param {'compact'|'large'} [props.variant]
  */
 export default function NativeAdCard({ enabled = true, variant = 'compact' }) {
-	const ad = useNativeAd(enabled && !SCREENSHOT_MODE);
+	const { isPro } = usePro();
+	// `enabled` feeds the hook rather than an early return, so a customer who
+	// upgrades mid-session has the in-flight request cancelled and the loaded
+	// ad destroyed, instead of keeping the last one on screen until remount.
+	const ad = useNativeAd(enabled && !SCREENSHOT_MODE && !isPro);
 	if (!ad) return null;
 
 	if (variant === 'large') return <LargeCard ad={ad} />;

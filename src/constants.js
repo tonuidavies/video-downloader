@@ -224,6 +224,46 @@ export const REWARDED_AD_UNIT_ID = __DEV__ ? TestIds.REWARDED : units.rewarded;
 */
 export const SCREENSHOT_MODE = __DEV__ && false;
 
+// ---- purchases -----------------------------------------------------------
+/*
+	RevenueCat public SDK key.
+
+	Safe in the binary: this is the *public* key, the one designed to ship in
+	client apps. It can fetch offerings and make purchases on behalf of the
+	device and nothing else. The `sk_...` secret key is a different object
+	entirely and must never enter this repo.
+
+	An empty key is a working state, not a broken one - see src/purchases.js:
+	no key means no paywall and the app is free and ad-supported. That is what
+	the Android build ships as until it has a store to sell through.
+*/
+const RC_KEYS = {
+	ios: 'appl_AomRbhpbqiJixVYCTNlaYQAUCsW',
+	// No Play build yet. Empty is the safe state: no key, no paywall.
+	android: '',
+};
+
+export const REVENUECAT_KEY =
+	Platform.OS === 'ios' ? RC_KEYS.ios : RC_KEYS.android;
+
+/*
+	Entitlement identifier, not a product identifier.
+
+	The app asks "does this customer have `pro`?" and never "did they buy
+	SKU X". That indirection is the thing that lets products be added, renamed,
+	repriced or replaced from the dashboard without an app update - which is
+	the entire reason this went into 1.0.
+*/
+export const PRO_ENTITLEMENT = 'pro';
+
+/*
+	Required alongside any paid unlock. Apple checks for both on the paywall
+	and, for subscriptions, in the App Store description too - a missing EULA
+	link in the description has already cost two submissions here.
+*/
+export const TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+export const PRIVACY_URL = 'https://usesabu.com/stash-privacy';
+
 // ---- pacing --------------------------------------------------------------
 // A downloader is a utility: people arrive with a task and want it done. Ads
 // that interrupt that task cost more in uninstalls than they earn.

@@ -39,6 +39,8 @@ import { initialiseAds } from './src/consent';
 import { AnchoredBanner, HeaderBanner } from './src/ui';
 import { useInterstitialGate } from './src/ads';
 import { DownloadsProvider, useDownloads } from './src/downloads';
+import { ProProvider } from './src/purchases';
+import Paywall from './src/Paywall';
 import ConsentGate from './src/ConsentGate';
 import HomeScreen from './src/HomeScreen';
 import LibraryScreen from './src/LibraryScreen';
@@ -50,13 +52,28 @@ const LOGO = require('./assets/icon.png');
 
 const TABS = { BROWSE: 'BROWSE', PROGRESS: 'PROGRESS', FINISHED: 'FINISHED' };
 
+/*
+	The provider wraps App rather than sitting inside it. `useInterstitialGate`
+	is called in App's own body, and a hook cannot read a context its component
+	renders - it would always see the default (not entitled) and a paying
+	customer would still be shown interstitials.
+*/
 export default function App() {
+	return (
+		<ProProvider>
+			<AppRoot />
+		</ProProvider>
+	);
+}
+
+function AppRoot() {
 	const [ready, setReady] = useState(false);
 	const [consented, setConsented] = useState(false);
 
 	const [host, setHost] = useState('');
 	const [connections, setConnections] = useState(4);
 	const [showSettings, setShowSettings] = useState(false);
+	const [showPaywall, setShowPaywall] = useState(false);
 
 	const [items, setItems] = useState([]);
 	// Mirrors `items` so callbacks can read the current list without depending
@@ -172,6 +189,8 @@ export default function App() {
 					setShowSettings={setShowSettings}
 					host={host}
 					onSaveSettings={saveSettingsHandler}
+					showPaywall={showPaywall}
+					setShowPaywall={setShowPaywall}
 				/>
 			</DownloadsProvider>
 		</SafeAreaProvider>
@@ -192,6 +211,8 @@ function Shell({
 	setShowSettings,
 	host,
 	onSaveSettings,
+	showPaywall,
+	setShowPaywall,
 }) {
 	const [tab, setTab] = useState(TABS.BROWSE);
 	const [selected, setSelected] = useState(null);
@@ -291,11 +312,22 @@ function Shell({
 			</Modal>
 
 			<SettingsSheet
+				onRemoveAds={() => {
+					// Close Settings first. Two modals presented at once leaves the
+					// paywall behind the sheet on iOS, which reads as a dead button.
+					setShowSettings(false);
+					setShowPaywall(true);
+				}}
 				visible={showSettings}
 				host={host}
 				connections={connections}
 				onClose={() => setShowSettings(false)}
 				onSave={onSaveSettings}
+			/>
+
+			<Paywall
+				visible={showPaywall}
+				onClose={() => setShowPaywall(false)}
 			/>
 		</SafeAreaView>
 	);

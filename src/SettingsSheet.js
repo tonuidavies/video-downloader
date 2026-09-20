@@ -25,6 +25,7 @@ import {
 	privacyOptionsRequired,
 	showConsentForm,
 } from './consent';
+import { usePro, usePaywallAvailable } from './purchases';
 
 const CONNECTION_CHOICES = [1, 2, 4, 6, 8];
 
@@ -34,7 +35,10 @@ export default function SettingsSheet({
 	connections,
 	onClose,
 	onSave,
+	onRemoveAds,
 }) {
+	const { isPro } = usePro();
+	const canBuy = usePaywallAvailable();
 	const [draftHost, setDraftHost] = useState(host);
 	const [draftConns, setDraftConns] = useState(connections || DOWNLOAD_CONNECTIONS);
 
@@ -91,6 +95,55 @@ export default function SettingsSheet({
 							<MaterialIcons name='close' size={26} color={COLORS.textMain} />
 						</TouchableOpacity>
 					</View>
+
+					{/*
+					  Three states, and only one of them is a button.
+
+					  Entitled       → confirm it, so a customer can see what they
+					                   paid for is active.
+					  Offering live  → the upgrade row.
+					  Nothing served → render nothing at all. This is the launch
+					                   state: no product exists yet, so there must
+					                   be no purchase UI anywhere in the app. It
+					                   appears by itself when the dashboard starts
+					                   serving an offering - no update required.
+					*/}
+					{isPro ? (
+						<View style={styles.proRow}>
+							<MaterialIcons
+								name='check-circle'
+								size={20}
+								color={COLORS.tertiary}
+							/>
+							<Text style={styles.proText}>
+								Ads removed. Thank you for supporting the app.
+							</Text>
+						</View>
+					) : canBuy ? (
+						<TouchableOpacity
+							activeOpacity={0.9}
+							onPress={onRemoveAds}
+							style={styles.upgradeRow}>
+							<LinearGradient
+								colors={[COLORS.primaryContainer, COLORS.secondary]}
+								start={{ x: 0, y: 0 }}
+								end={{ x: 1, y: 1 }}
+								style={styles.upgradeIcon}>
+								<MaterialIcons name='block' size={20} color='#fff' />
+							</LinearGradient>
+							<View style={{ flex: 1, marginLeft: 12 }}>
+								<Text style={styles.upgradeTitle}>Remove ads</Text>
+								<Text style={styles.upgradeBody}>
+									Browse and download without interruptions
+								</Text>
+							</View>
+							<MaterialIcons
+								name='chevron-right'
+								size={22}
+								color={COLORS.textDim}
+							/>
+						</TouchableOpacity>
+					) : null}
 
 					<Text style={styles.label}>Download connections</Text>
 					<Text style={styles.hint}>
@@ -200,6 +253,35 @@ export default function SettingsSheet({
 }
 
 const styles = StyleSheet.create({
+	upgradeRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		padding: 14,
+		borderRadius: 16,
+		borderWidth: 1,
+		borderColor: COLORS.primary,
+		backgroundColor: COLORS.surface,
+		marginBottom: 22,
+	},
+	upgradeIcon: {
+		width: 38,
+		height: 38,
+		borderRadius: 12,
+		justifyContent: 'center',
+		alignItems: 'center',
+	},
+	upgradeTitle: { color: COLORS.textMain, fontSize: 14, fontWeight: '800' },
+	upgradeBody: { color: COLORS.textDim, fontSize: 12, marginTop: 2 },
+	proRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		padding: 14,
+		borderRadius: 16,
+		backgroundColor: COLORS.surface,
+		marginBottom: 22,
+	},
+	proText: { flex: 1, color: COLORS.textMain, fontSize: 13, fontWeight: '600' },
 	backdrop: {
 		flex: 1,
 		backgroundColor: 'rgba(0,0,0,0.6)',

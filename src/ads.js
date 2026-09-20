@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { InterstitialAd, AdEventType } from 'react-native-google-mobile-ads';
 import { INTERSTITIAL_AD_UNIT_ID, INTERSTITIAL_EVERY } from './constants';
 import { adRequestOptions } from './consent';
+import { usePro } from './purchases';
 
 // Created lazily so it picks up the consent decision, which is resolved on
 // launch. Building it at module load would bake in the pre-consent default.
@@ -20,6 +21,7 @@ const getInterstitial = () => {
 };
 
 export function useInterstitialGate() {
+	const { isPro } = usePro();
 	const [loaded, setLoaded] = useState(false);
 	const countRef = useRef(0);
 	const pendingRef = useRef(null);
@@ -28,6 +30,14 @@ export function useInterstitialGate() {
 		// Initialisation now happens in consent.js, after the consent basis is
 		// resolved. Calling it here as well would fire the first requests before
 		// we know whether the user allows personalised ads.
+
+		// A customer who removed ads should not cost us a request, and an
+		// interstitial held in memory for someone who will never be shown one is
+		// just native memory. Bail before anything is created.
+		if (isPro) {
+			setLoaded(false);
+			return undefined;
+		}
 
 		const onLoaded = getInterstitial().addAdEventListener(AdEventType.LOADED, () =>
 			setLoaded(true),
@@ -54,11 +64,12 @@ export function useInterstitialGate() {
 			onClosed();
 			onError();
 		};
-	}, []);
+	}, [isPro]);
 
 	// Legacy: shows the ad BEFORE running the thunk (kept for compatibility).
 	const gate = useCallback(
 		(run) => {
+			if (isPro) return run();
 			countRef.current += 1;
 			const due = loaded && countRef.current % INTERSTITIAL_EVERY === 0;
 			if (due) {
@@ -73,20 +84,21 @@ export function useInterstitialGate() {
 				run();
 			}
 		},
-		[loaded],
+		[loaded, isPro],
 	);
 
 	// Preferred: call this AFTER the download finishes. Fire-and-forget — it
 	// shows the interstitial on every Nth successful download and never blocks
 	// or delays anything, so the link is always fetched fresh first.
 	const maybeShowAd = useCallback(() => {
+		if (isPro) return;
 		countRef.current += 1;
 		if (loaded && countRef.current % INTERSTITIAL_EVERY === 0) {
 			try {
 				getInterstitial().show();
 			} catch (e) {}
 		}
-	}, [loaded]);
+	}, [loaded, isPro]);
 
 	return { gate, maybeShowAd };
 }
