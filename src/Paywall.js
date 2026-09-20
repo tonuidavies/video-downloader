@@ -61,6 +61,21 @@ function periodLabel(product) {
 
 const isSubscription = (pkg) => !!pkg?.product?.subscriptionPeriod;
 
+/**
+ * Tier name for a package.
+ *
+ * Subscriptions carry a display name from App Store Connect and it is already
+ * the right thing to show. A non-consumable's title is the *product* name
+ * ("Remove Ads") - correct on a receipt, wrong as a tier label sitting under
+ * three rows that read "Premium Yearly". So lifetime gets named for what it
+ * is, and anything else non-recurring falls back to a neutral description.
+ */
+function packageLabel(pkg) {
+	if (isSubscription(pkg)) return pkg.product.title;
+	const id = (pkg?.identifier || '').toLowerCase();
+	return id.includes('lifetime') ? 'Lifetime' : 'One-time purchase';
+}
+
 function PackageRow({ pkg, selected, onSelect }) {
 	const period = periodLabel(pkg.product);
 	return (
@@ -76,9 +91,7 @@ function PackageRow({ pkg, selected, onSelect }) {
 				)}
 			</View>
 			<View style={{ flex: 1 }}>
-				<Text style={styles.pkgTitle}>
-					{isSubscription(pkg) ? pkg.product.title : 'One-time purchase'}
-				</Text>
+				<Text style={styles.pkgTitle}>{packageLabel(pkg)}</Text>
 				<Text style={styles.pkgPrice}>
 					{pkg.product.priceString}
 					{period ? ` ${period}` : ' · yours for good'}
