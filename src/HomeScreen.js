@@ -35,8 +35,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
 	COLORS,
 	APP_NAME,
-	SUPPORTED_PLATFORMS,
-	SCREENSHOT_MODE,
 	BACKEND_FALLBACK_MS,
 	ENABLE_SEGMENT_STREAMS,
 } from './constants';
@@ -795,27 +793,6 @@ export default function HomeScreen({
 				)}
 
 				{/*
-					Hidden in SCREENSHOT_MODE. App Store screenshots count as
-					metadata, and every generic saver still on the store keeps
-					platform names out of theirs - naming the sites you pull from
-					is what turns a neutral browser into a 5.2.3 exhibit. The
-					strip stays in the shipped app, where it is a genuine
-					shortcut list rather than a marketing claim.
-				*/}
-				{!SCREENSHOT_MODE && (
-				<View style={styles.platformsCard}>
-					<Text style={styles.sectionLabel}>Works with</Text>
-					<View style={styles.platformRow}>
-						{SUPPORTED_PLATFORMS.map((p) => (
-							<View key={p} style={styles.platformPill}>
-								<Text style={styles.platformText}>{p}</Text>
-							</View>
-						))}
-					</View>
-				</View>
-				)}
-
-				{/*
 				  Below everything the user came here for: the input, the clipboard
 				  prompt and the platform list all sit above it, and it scrolls
 				  rather than pinning. Nothing to tap near it, so it cannot catch a
@@ -1240,25 +1217,6 @@ const styles = StyleSheet.create({
 		borderRadius: 12,
 	},
 	clipOpenText: { color: '#00201f', fontWeight: '800', fontSize: 13 },
-	platformsCard: { width: '100%', marginTop: 26 },
-	sectionLabel: {
-		color: COLORS.textDim,
-		fontSize: 12,
-		fontWeight: '800',
-		letterSpacing: 0.5,
-		textTransform: 'uppercase',
-		marginBottom: 10,
-	},
-	platformRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-	platformPill: {
-		backgroundColor: COLORS.surface,
-		borderRadius: 20,
-		paddingHorizontal: 14,
-		paddingVertical: 8,
-		borderWidth: 1,
-		borderColor: COLORS.border,
-	},
-	platformText: { color: COLORS.textMain, fontSize: 12, fontWeight: '600' },
 	homeAd: { width: '100%', marginTop: 24 },
 	webview: { flex: 1, backgroundColor: COLORS.background },
 	fabWrapper: {

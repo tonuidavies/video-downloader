@@ -308,16 +308,6 @@ export const SUPPRESS_ADS_WHILE_DOWNLOADING = true;
 // between "PDFScan" and "PDFScan: Doc & File Scanner", which cleared 2.3.8.
 export const APP_NAME = 'Stash';
 
-export const SUPPORTED_PLATFORMS = [
-	'TikTok',
-	'Instagram',
-	'Facebook',
-	'Twitter / X',
-	'Threads',
-	'Reddit',
-	'Vimeo',
-	'Pinterest',
-];
 
 export const DISCLAIMER =
 	'This app helps you save media that you own or have explicit permission to ' +
