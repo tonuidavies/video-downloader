@@ -14,7 +14,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.socials.videodownloader"
+      "bundleIdentifier": "com.socials.videodownloader",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -59,8 +62,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "0480e375-0837-4b17-89b8-1edc0e003709"
+        "projectId": "d46a2e86-6b82-4bf7-877a-667df9c24a29"
       }
-    }
+    },
+    "owner": "omnistackdev"
   }
 }
