@@ -38,6 +38,7 @@ import { annotateAvailability } from './src/availability';
 import { initialiseAds } from './src/consent';
 import { AnchoredBanner, HeaderBanner } from './src/ui';
 import { useInterstitialGate } from './src/ads';
+import { recordSaveAndMaybeAsk } from './src/rating';
 import { DownloadsProvider, useDownloads } from './src/downloads';
 import { ProProvider, usePaywallAvailable } from './src/purchases';
 import Paywall from './src/Paywall';
@@ -131,7 +132,13 @@ function AppRoot() {
 				...itemsRef.current.filter((d) => d.id !== item.id),
 			]);
 			// Fire-and-forget: never blocks or delays the download itself.
-			maybeShowAd();
+			const showedAd = maybeShowAd();
+			// A file just landed - the one moment the user is demonstrably
+			// getting what they came for, and so the only moment worth spending
+			// one of the three prompts iOS allows per year on. Passing the ad
+			// result through is what stops a review sheet appearing on top of
+			// an interstitial.
+			recordSaveAndMaybeAsk(showedAd);
 		},
 		[commitItems, maybeShowAd],
 	);

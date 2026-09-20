@@ -10,6 +10,7 @@ import {
 	StyleSheet,
 	Modal,
 	ScrollView,
+	Linking,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +20,7 @@ import {
 	DISCLAIMER,
 	DEFAULT_HOST,
 	DOWNLOAD_CONNECTIONS,
+	APP_STORE_REVIEW_URL,
 } from './constants';
 import {
 	isPersonalized,
@@ -241,6 +243,31 @@ export default function SettingsSheet({
 							? 'Ads are personalised based on your choices.'
 							: 'Ads are not personalised.'}
 					</Text>
+
+					<View style={styles.divider} />
+
+					{/*
+					  The in-app review sheet is throttled by iOS to three a year
+					  and gives no signal when it declines to appear, so there has
+					  to be a way to rate that always works. This is it.
+					*/}
+					<TouchableOpacity
+						activeOpacity={0.8}
+						onPress={() => Linking.openURL(APP_STORE_REVIEW_URL)}
+						style={styles.privacyRow}>
+						<MaterialIcons name='star-rate' size={20} color={COLORS.gold} />
+						<View style={{ flex: 1, marginLeft: 12 }}>
+							<Text style={styles.privacyTitle}>Rate Stash</Text>
+							<Text style={styles.privacyBody}>
+								Ratings are what help other people find the app
+							</Text>
+						</View>
+						<MaterialIcons
+							name='chevron-right'
+							size={22}
+							color={COLORS.textDim}
+						/>
+					</TouchableOpacity>
 
 					<View style={styles.divider} />
 					<Text style={styles.aboutTitle}>About & Legal</Text>

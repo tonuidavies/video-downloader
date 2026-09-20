@@ -90,14 +90,19 @@ export function useInterstitialGate() {
 	// Preferred: call this AFTER the download finishes. Fire-and-forget — it
 	// shows the interstitial on every Nth successful download and never blocks
 	// or delays anything, so the link is always fetched fresh first.
+	// Returns whether an interstitial was actually put on screen, so a caller
+	// can avoid stacking anything else on top of it - the review prompt does
+	// exactly that.
 	const maybeShowAd = useCallback(() => {
-		if (isPro) return;
+		if (isPro) return false;
 		countRef.current += 1;
 		if (loaded && countRef.current % INTERSTITIAL_EVERY === 0) {
 			try {
 				getInterstitial().show();
+				return true;
 			} catch (e) {}
 		}
+		return false;
 	}, [loaded, isPro]);
 
 	return { gate, maybeShowAd };

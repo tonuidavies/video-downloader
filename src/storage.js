@@ -39,6 +39,9 @@ export const saveConsent = async () => {
 export const loadGallery = () => getJSON(STORAGE_KEYS.gallery, []);
 export const saveGallery = (items) => setJSON(STORAGE_KEYS.gallery, items);
 
+export const loadRating = (fallback) => getJSON(STORAGE_KEYS.rating, fallback);
+export const saveRating = (state) => setJSON(STORAGE_KEYS.rating, state);
+
 export const loadRecent = () => getJSON(STORAGE_KEYS.recent, []);
 export const saveRecent = (links) => setJSON(STORAGE_KEYS.recent, links);
 

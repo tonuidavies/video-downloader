@@ -143,7 +143,20 @@ export const STORAGE_KEYS = {
 	host: '@vd_host',
 	connections: '@vd_connections',
 	recent: '@vd_recent',
+	rating: '@vd_rating_v1',
 };
+
+/*
+	App Store numeric ID, for the "Rate Stash" link in Settings.
+
+	The in-app prompt (StoreReview) cannot be relied on: iOS silently ignores
+	it once a user has seen three in twelve months, and gives no callback to
+	say so. The Settings row is the escape hatch - it always works, because it
+	just opens the store page.
+*/
+export const APP_STORE_ID = '6814085223';
+export const APP_STORE_REVIEW_URL =
+	`https://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`;
 
 // ==========================================================================
 // AdMob

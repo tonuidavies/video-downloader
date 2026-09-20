@@ -78,6 +78,11 @@ const defaultStubs = {
 	'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
 	'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async () => {} },
 	'expo-status-bar': { StatusBar: 'StatusBar' },
+	'expo-store-review': {
+		isAvailableAsync: async () => true,
+		hasAction: async () => true,
+		requestReview: async () => {},
+	},
 	'react-native-webview': { WebView: 'WebView' },
 	'react-native-safe-area-context': {
 		SafeAreaProvider: 'SafeAreaProvider',
