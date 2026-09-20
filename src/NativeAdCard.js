@@ -107,6 +107,7 @@ function LargeCard({ ad }) {
 
 	return (
 		<NativeAdView nativeAd={ad} style={styles.largeCard}>
+			<View style={styles.largeInner}>
 			<View style={styles.largeHeader}>
 				{ad.icon?.url ? (
 					<NativeAsset assetType={NativeAssetType.ICON}>
@@ -170,6 +171,7 @@ function LargeCard({ ad }) {
 					</View>
 				</NativeAsset>
 			)}
+			</View>
 		</NativeAdView>
 	);
 }
@@ -187,6 +189,7 @@ export default function NativeAdCard({ enabled = true, variant = 'compact' }) {
 
 	return (
 		<NativeAdView nativeAd={ad} style={styles.card}>
+			<View style={styles.inner}>
 			<View style={styles.row}>
 				{ad.icon?.url ? (
 					<NativeAsset assetType={NativeAssetType.ICON}>
@@ -226,21 +229,34 @@ export default function NativeAdCard({ enabled = true, variant = 'compact' }) {
 					</NativeAsset>
 				)}
 			</View>
+			</View>
 		</NativeAdView>
 	);
 }
 
 const styles = StyleSheet.create({
+	/*
+		AdMob's validator reported "Advertiser assets outside native ad view -
+		all asset boundaries must be inside the native ad view".
+
+		The padding used to sit on the NativeAdView itself. On iOS the SDK
+		measures each registered asset's frame against the ad view's own bounds,
+		and padding on that view shifts children into a coordinate space the
+		check treats as outside it. The fix is to keep the NativeAdView a plain
+		box - background, border, radius only - and put the padding on an inner
+		wrapper, so every asset sits unambiguously within the view that owns it.
+	*/
 	card: {
 		backgroundColor: COLORS.surface,
 		borderRadius: 18,
-		padding: 14,
 		marginBottom: 12,
 		borderWidth: 1,
 		// A slightly different border keeps it visually distinct from a download
 		// row, so nobody taps it thinking it is their file.
 		borderColor: COLORS.surfaceHighlight,
 	},
+	inner: { padding: 14 },
+	largeInner: { padding: 16 },
 	row: { flexDirection: 'row', alignItems: 'center' },
 	icon: { width: 42, height: 42, borderRadius: 10, backgroundColor: '#000' },
 	iconFallback: { backgroundColor: COLORS.surfaceHighlight },
@@ -281,7 +297,6 @@ const styles = StyleSheet.create({
 	largeCard: {
 		backgroundColor: COLORS.surface,
 		borderRadius: 20,
-		padding: 16,
 		marginBottom: 12,
 		borderWidth: 1,
 		borderColor: COLORS.surfaceHighlight,
