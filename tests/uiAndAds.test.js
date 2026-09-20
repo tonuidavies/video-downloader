@@ -135,6 +135,28 @@ describe('privacy options entry point', () => {
 	});
 });
 
+describe('native ads', () => {
+	test('the creative is a MediaView, not a hand-rolled Image', () => {
+		/*
+			AdMob's native ad validator flagged this screen with "1 implementation
+			issue" while the creative was an <Image> under NativeAssetType.IMAGE.
+			Two costs: a video creative can only ever show as a still frame, and
+			Google treats the slot as misimplemented, which suppresses fill.
+		*/
+		const src = code(read('NativeAdCard.js'));
+		assert.match(src, /NativeMediaView/,
+			'the large card must render the creative through NativeMediaView');
+		assert.doesNotMatch(src, /assetType=\{NativeAssetType\.IMAGE\}/,
+			'NativeAssetType.IMAGE is the hand-rolled path the validator rejects');
+	});
+
+	test('every ad is destroyed on unmount', () => {
+		// Native ads hold native memory; leaking them degrades the whole app.
+		const src = code(read('NativeAdCard.js'));
+		assert.match(src, /\.destroy\(\)/);
+	});
+});
+
 describe('App Tracking Transparency is absent, deliberately', () => {
 	/*
 		These tests assert a REMOVAL, which is unusual, so here is why.

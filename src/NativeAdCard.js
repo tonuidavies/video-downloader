@@ -21,6 +21,7 @@ import {
 	NativeAdView,
 	NativeAsset,
 	NativeAssetType,
+	NativeMediaView,
 } from 'react-native-google-mobile-ads';
 
 import { COLORS, NATIVE_AD_UNIT_ID } from './constants';
@@ -103,7 +104,6 @@ function useNativeAd(enabled) {
  * and earns less than a format people actually look at.
  */
 function LargeCard({ ad }) {
-	const image = ad.images?.[0]?.url || null;
 
 	return (
 		<NativeAdView nativeAd={ad} style={styles.largeCard}>
@@ -138,15 +138,20 @@ function LargeCard({ ad }) {
 				</View>
 			</View>
 
-			{!!image && (
-				<NativeAsset assetType={NativeAssetType.IMAGE}>
-					<Image
-						source={{ uri: image }}
-						style={styles.largeImage}
-						resizeMode='cover'
-					/>
-				</NativeAsset>
-			)}
+			{/*
+				MediaView, not an <Image> under NativeAssetType.IMAGE.
+
+				Rendering the creative by hand was the "1 implementation issue"
+				AdMob's native ad validator reported on this screen. Two things
+				came of it: video creatives could not play at all - a still frame
+				is all an <Image> can ever show - and Google counts the slot as
+				misimplemented, which suppresses fill.
+
+				MediaView is the component the SDK draws into itself. It handles
+				stills and video, reports viewability properly, and is what the
+				validator looks for.
+			*/}
+			<NativeMediaView resizeMode='cover' style={styles.largeImage} />
 
 			{!!ad.body && (
 				<NativeAsset assetType={NativeAssetType.BODY}>

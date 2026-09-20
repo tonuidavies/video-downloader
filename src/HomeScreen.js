@@ -720,8 +720,21 @@ export default function HomeScreen({
 		} catch (e) {}
 
 		setShowSheet(false);
-		toast('Download started');
-		if (onGoToProgress) onGoToProgress();
+
+		/*
+			No toast, and no jump to Progress.
+
+			Saving used to close the sheet, flash "Download started" and switch
+			tabs. Three things happened at once, and the one that mattered - the
+			page you were on - was the one you lost. Getting back meant Browse,
+			then finding the page again, for every single save.
+
+			The feedback is already elsewhere and is better: the Progress tab
+			carries a live count badge (App.js), and the haptic above fires on
+			success. So the save is silent here, you stay exactly where you were,
+			and you can keep going. Look at Progress when you want to, not when
+			the app decides.
+		*/
 	};
 
 	// =====================================================================
