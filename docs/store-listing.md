@@ -94,11 +94,26 @@ sites you visit and the rights of whoever made what you are saving.
 Stash does not host content, does not index it, and cannot help you find it. It
 saves what you already have the right to keep.
 
-FREE, WITH ADS
+FREE, WITH ADS — OR REMOVE THEM
 
-Stash is free and paid for by advertising. Ads never sit over the controls and
-never interrupt a transfer. Where consent rules apply you are asked first, and
-you can change your answer at any time in Settings.
+Stash is free and paid for by advertising. Every feature above is free and stays
+free; the only thing you can buy is the removal of the ads. Ads never sit over
+the controls and never interrupt a transfer. Where consent rules apply you are
+asked first, and you can change your answer at any time in Settings.
+
+REMOVE ADS
+
+• Monthly — $1.00 per month
+• Six months — $3.00 every six months
+• Yearly — $5.00 per year
+• Lifetime — $8.00, one payment, no renewal
+
+Payment is charged to your Apple Account at confirmation of purchase.
+Subscriptions renew automatically unless auto-renew is turned off at least 24
+hours before the end of the current period, and your account is charged for
+renewal within 24 hours of the end of that period. You can manage your
+subscription and turn off auto-renew in your Apple Account settings after
+purchase. The Lifetime option is a one-time purchase and does not renew.
 
 PRIVACY
 
@@ -107,7 +122,15 @@ no data to you across other companies' apps or websites, and shares nothing
 with data brokers.
 
 Privacy Policy: https://usesabu.com/stash-privacy
+Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
+
+Guideline 3.1.2 wants four things about a subscription visible *in the
+description*, not only on the paywall: title, length, price, and links to both
+the privacy policy and the Terms of Use. Apple's check for the EULA link is
+automated and has already rejected two apps on this account. The block above
+carries all four, and names the Lifetime option as non-renewing so the renewal
+sentence cannot be read as applying to it.
 
 ## What must NOT appear
 
