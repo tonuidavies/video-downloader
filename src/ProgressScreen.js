@@ -169,7 +169,14 @@ function JobCard({
 							<MaterialIcons name='play-arrow' size={22} color={COLORS.primary} />
 						</TouchableOpacity>
 						<TouchableOpacity
-							onPress={() => onShare && onShare(job.uri)}
+							// job.uri is the REMOTE source. Sharing that hands iOS a web
+							// link, which opens a link share sheet - Messages, Mail, Copy -
+							// and none of the apps you would actually send a video to. The
+							// file on disk is what the user means by "share this".
+							onPress={() =>
+								onShare &&
+								onShare(job.destPath ? `file://${job.destPath}` : job.uri)
+							}
 							style={styles.roundBtn}>
 							<MaterialIcons name='share' size={18} color={COLORS.textDim} />
 						</TouchableOpacity>

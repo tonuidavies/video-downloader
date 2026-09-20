@@ -141,11 +141,25 @@ function AppRoot() {
 		[commitItems],
 	);
 
+	/*
+		`mimeType` is Android-only in expo-sharing; iOS reads `UTI`. Passing only
+		a mime type left iOS to infer the kind from the file extension, and a
+		wildcard told it nothing at all - so the sheet offered whatever iOS
+		guessed rather than the video handlers.
+
+		`public.movie` is the UTI every video app registers for. Images get
+		`public.image`, picked off the same extension the file was written with
+		rather than a second source of truth.
+	*/
 	const shareItem = useCallback(async (uri) => {
 		if (!uri) return;
+		const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(uri);
 		try {
 			if (await Sharing.isAvailableAsync())
-				await Sharing.shareAsync(uri, { mimeType: 'video/*' });
+				await Sharing.shareAsync(uri, {
+					mimeType: isImage ? 'image/*' : 'video/*',
+					UTI: isImage ? 'public.image' : 'public.movie',
+				});
 			else toast('Sharing is not available.');
 		} catch (e) {
 			toast('Could not share this item.');
