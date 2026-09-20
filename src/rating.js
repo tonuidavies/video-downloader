@@ -21,9 +21,28 @@
 // local cooldown here is not the real limit - it exists so that we spend our
 // three on people who have stuck around, rather than burning them early.
 // ==========================================
-import * as StoreReview from 'expo-store-review';
-
 import { loadRating, saveRating } from './storage';
+
+/*
+	Resolved lazily, not imported at module scope.
+
+	A top-level `import` of a native module runs before any try/catch in this
+	file can protect it, so a build where the module failed to link takes the
+	whole app down with "[runtime not ready]: Cannot find native module" - a red
+	screen at startup, before a single pixel of the app renders. Observed
+	exactly that on iPad against a client built before the package existed.
+
+	A rating prompt is the least important thing in the app. It must not be
+	capable of preventing launch, whatever happens to its native half.
+*/
+function storeReview() {
+	try {
+		// eslint-disable-next-line global-require
+		return require('expo-store-review');
+	} catch (e) {
+		return null;
+	}
+}
 
 /** Completed saves before the first ask. */
 export const MIN_SAVES_BEFORE_ASK = 3;
@@ -84,13 +103,18 @@ export async function recordSaveAndMaybeAsk(suppressed = false) {
 
 		// isAvailableAsync: the API exists on this platform at all.
 		// hasAction: iOS is willing to do something if asked right now.
-		const available = await StoreReview.isAvailableAsync();
-		if (!available || !(await StoreReview.hasAction())) {
+		const SR = storeReview();
+		if (!SR) {
+			await saveRating(next);
+			return false;
+		}
+		const available = await SR.isAvailableAsync();
+		if (!available || !(await SR.hasAction())) {
 			await saveRating(next);
 			return false;
 		}
 
-		await StoreReview.requestReview();
+		await SR.requestReview();
 
 		// Stamp the time even though iOS may have shown nothing. We cannot tell
 		// the difference, and re-asking on the next save on the assumption it
